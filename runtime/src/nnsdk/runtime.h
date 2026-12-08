@@ -25,6 +25,10 @@ bool tv_mode();
 // El historial de frames de la capa (nn::vi::ListFrameHistory / GetLatestFrameNumber, vi.cpp). frame_queued: el juego
 // acaba de presentar (nvnQueuePresentTexture); frame_presented: una imagen ha salido de verdad hacia la pantalla.
 void frame_queued();
+// Turbo by the game's clock (os.cpp): the tick the game reads runs factor times as fast from now on (1: real again, from
+// where it is); game_speed: the factor now.
+void set_game_speed(double factor);
+double game_speed();
 void frame_presented();
 
 }  // namespace nnsdk

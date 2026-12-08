@@ -1201,7 +1201,42 @@ char* g_argv[] = {g_argv0, nullptr};
 
 }  // namespace
 
+namespace nn::os {
+
+// Game speed (Turbo on games that time their steps with the tick, nnsdk::set_game_speed): the game's tick runs factor
+// times as fast as the real one from the moment it was set, continuing where it was (never backwards). Each change
+// publishes a new snapshot, never freed (a toggle is a few dozen bytes); none: the real tick, as before.
+struct GameClock {
+    int64_t real0, game0;
+    double factor;
+};
+std::atomic<const GameClock*> g_game_clock{nullptr};
+
+int64_t game_tick(int64_t real) {
+    const GameClock* c = g_game_clock.load(std::memory_order_acquire);
+    if (!c) return real;
+    return c->game0 + static_cast<int64_t>(static_cast<double>(real - c->real0) * c->factor);
+}
+
+}  // namespace nn::os
+
 namespace nnsdk {
+
+// Turbo (game_speed.cpp): the game's tick runs factor times as fast from now on (1: real speed again, from where it is).
+void set_game_speed(double factor) {
+    static std::mutex m;
+    std::lock_guard lock(m);
+    const nn::os::GameClock* old = nn::os::g_game_clock.load(std::memory_order_acquire);
+    if (old ? old->factor == factor : factor == 1.0) return;
+    uint64_t v;
+    asm volatile("isb; mrs %0, cntvct_el0" : "=r"(v));
+    const int64_t real = static_cast<int64_t>(v);
+    nn::os::g_game_clock.store(new nn::os::GameClock{real, nn::os::game_tick(real), factor}, std::memory_order_release);
+}
+double game_speed() {
+    const nn::os::GameClock* c = nn::os::g_game_clock.load(std::memory_order_acquire);
+    return c ? c->factor : 1.0;
+}
 
 int64_t wait_clock_ns() {
     timespec ts;
@@ -1808,6 +1843,10 @@ void SleepThread(TimeSpan t) {
             printf("[os] SleepThread %lld ms en '%s' (llamada desde %p)\n", static_cast<long long>(t.ns / 1'000'000), name,
                    __builtin_return_address(0));
     }
+    // With the game's clock sped up (Turbo), its sleeps are in its time: a frame limiter that sleeps out the rest of its
+    // step from the tick would otherwise hold the game back to its normal speed.
+    if (const GameClock* c = g_game_clock.load(std::memory_order_acquire); c && c->factor > 1.0 && t.ns > 0)
+        t.ns = static_cast<int64_t>(static_cast<double>(t.ns) / c->factor);
     timespec ts{static_cast<time_t>(t.ns / 1'000'000'000), static_cast<long>(t.ns % 1'000'000'000)};
     nanosleep(&ts, nullptr);
 }
@@ -1880,14 +1919,14 @@ Tick GetSystemTick() {
     uint64_t v;
     asm volatile("isb; mrs %0, cntvct_el0" : "=r"(v));
     t_spin.busy = true;  // quien espera mirando el reloj no espera a ciegas (ver YieldThread)
-    return Tick{static_cast<int64_t>(v)};
+    return Tick{game_tick(static_cast<int64_t>(v))};
 }
 // El SDK lee CNTPCT_EL0 entre barreras; en Android EL0 solo puede leer el virtual (mismo ritmo).
 Tick GetSystemTickOrdered() {
     uint64_t v;
     asm volatile("dsb ish; isb; mrs %0, cntvct_el0; isb" : "=r"(v)::"memory");
     t_spin.busy = true;
-    return Tick{static_cast<int64_t>(v)};
+    return Tick{game_tick(static_cast<int64_t>(v))};
 }
 int64_t GetSystemTickFrequency() {
     uint64_t f;

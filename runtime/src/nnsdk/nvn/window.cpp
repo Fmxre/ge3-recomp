@@ -1811,8 +1811,14 @@ void nvn::present(Window& w, int index) {
         static clock::time_point next = clock::now();
         static int64_t logged_period = 0;
         // FPS limit (Settings → Graphics, live): <datos>/fps_20, fps_25, fps_40, fps_45 or 60fps; none: 30.
-        const int cap = NVN_FLAG("60fps") ? 60 : NVN_FLAG("fps_45") ? 45 : NVN_FLAG("fps_40") ? 40
-                        : NVN_FLAG("fps_25") ? 25 : NVN_FLAG("fps_20") ? 20 : 0;
+        int cap = NVN_FLAG("60fps") ? 60 : NVN_FLAG("fps_45") ? 45 : NVN_FLAG("fps_40") ? 40
+                  : NVN_FLAG("fps_25") ? 25 : NVN_FLAG("fps_20") ? 20 : 0;
+        // Turbo by the game's clock (game_speed.cpp, God Eater 3): as many more frames as the clock runs faster, up to 120
+        // (each one a longer step in the game's time).
+        if (const double speed = nnsdk::game_speed(); speed > 1.0) {
+            const int base = cap ? cap : 30;
+            cap = std::min(120, static_cast<int>(base * speed + 0.5));
+        }
         const bool fps60 = cap == 60;
         game_max_fps(fps60);
         // MH Stories 2 pide intervalo 1 en todas partes, pero en el pueblo la GPU no baja de ~20 ms (44-48 fps, a
