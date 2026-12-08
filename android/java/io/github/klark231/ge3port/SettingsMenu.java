@@ -414,6 +414,14 @@ final class SettingsMenu {
 
         header(tr("Resolution", "分辨率"));
         resolutionRow();
+        exclusive(tr("Dynamic resolution", "动态分辨率"),
+                tr("If the GPU can't finish a frame in time, the 3D resolution goes down in steps and back up when there's "
+                        + "room (the game's own scene scale, so nothing is remade). Standard: down to 73 % of the 3D "
+                        + "resolution above. Wide: down to half (for weak phones). Off: always that resolution. Applies at "
+                        + "once.",
+                        "GPU 来不及完成一帧时逐级降低 3D 分辨率，有余力时再升高（使用游戏自身的场景缩放，无需重建）。标准：最低为上方 3D 分辨率的 73%。宽范围：最低为一半（适合弱机）。关闭：固定为该分辨率。立即生效。"),
+                new String[] {tr("Off", "关闭"), tr("Standard", "标准"), tr("Wide", "宽范围")},
+                new String[] {null, "dynres_standard", "dynres_wide"});
         flag(tr("Docked mode", "底座模式"),
                 tr("The game thinks it's on the dock: its TV picture (1080p output, about twice the pixels of handheld) and "
                         + "your controls as player 1's Pro Controller. Much more work for the GPU: for strong phones. Takes "
@@ -2484,17 +2492,40 @@ final class SettingsMenu {
                 });
     }
 
+    // Asks to restart the game now (a setting it takes as it starts), in the menu's own look
     private void askRestart() {
-        new android.app.AlertDialog.Builder(activity)
-                .setTitle(tr("Restart the game?", "重启游戏？"))
-                .setMessage(tr("This applies when the game starts. Restart now? (Unsaved progress is lost.)",
-                        "此设置在游戏启动时生效。现在重启吗？（未保存的进度会丢失。）"))
-                .setPositiveButton(tr("Restart", "重启"), (d, w) -> {
-                    dialog.dismiss();
-                    activity.restartGame();
-                })
-                .setNegativeButton(tr("Later", "稍后"), null)
-                .show();
+        final Dialog d = new Dialog(activity);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(12), dp(16), dp(14));
+        box.setBackground(plate(PANEL, 2, 0));
+        TextView title = text(tr("Restart the game?", "重启游戏？"), 20, GOLD, true);
+        title.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
+        box.addView(title);
+        box.addView(rule(RED, 2));
+        box.addView(rule(GREEN, 1));
+        TextView message = text(tr("This applies when the game starts. Restart now? Unsaved progress is lost.",
+                "此设置在游戏启动时生效。现在重启吗？未保存的进度会丢失。"), 15, CREAM, false);
+        message.setPadding(0, dp(10), 0, dp(4));
+        box.addView(message);
+        LinearLayout buttons = new LinearLayout(activity);
+        buttons.setPadding(0, dp(10), 0, 0);
+        TextView later = button(tr("Later", "稍后"), false);
+        later.setOnClickListener(v -> d.dismiss());
+        TextView restart = button(tr("Restart", "重启"), true);
+        restart.setOnClickListener(v -> {
+            d.dismiss();
+            dialog.dismiss();
+            activity.restartGame();
+        });
+        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, dp(46), 1);
+        half.setMargins(dp(4), 0, dp(4), 0);
+        buttons.addView(later, half);
+        buttons.addView(restart, new LinearLayout.LayoutParams(half));
+        box.addView(buttons);
+        showDialog(d, box);
+        restart.requestFocus();
     }
 
     // As exclusive, for a setting the game takes as it starts: after a change, asks to restart it now
