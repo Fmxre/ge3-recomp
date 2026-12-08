@@ -95,6 +95,18 @@ constexpr HandheldSite kHandheld[] = {
     {0xe9b4fc, 0xe9b504, {0xD280A009, 0xF2C05A09, 0, 0}, {0, 0}, 9, 0, 0},
     {0xe9b520, 0xe9b530, {0xD2A7F00A, 0x4EA1D801, 0xF2D1C72A, 0xF2E7EC6A}, {0, 0}, 10, 2, 0x4EA1D801},
 };
+// With a screen wider (or narrower) than 16:9 the rest of the handheld picture's 1280x720 goes the same way (from the
+// [res probe] of the 21:9 runs: the window showed 1680x720 but the picture was still composed in 1280x720, the HUD with
+// it): the UI's screen at main+0x1383fb4 (two pairs, +0x114 / +0x11c of its object), the two loops at main+0x9fd130 and
+// main+0x9fd4f8 that lay out by it (x26) and the 1280x720 target made at main+0xf0b718 (w1, w2). Each loads the
+// table's screen (entry 0).
+constexpr HandheldSite kWide[] = {
+    {0x1383fb4, 0x1383fc0, {0xD280A009, 0x9104526A, 0xF2C05A09, 0}, {0, 0}, 9, 0, 0x9104526A /* add x10, x19, #0x114 */},
+    {0x9fd130, 0x9fd134, {0xD280A01A, 0, 0, 0}, {0x9fd14c, 0}, 26, 0, 0},
+    {0x9fd4f8, 0x9fd4fc, {0xD280A01A, 0, 0, 0}, {0x9fd504, 0}, 26, 0, 0},
+    {0xf0b718, 0xf0b720, {0x5280A001, 0x52805A02, 0, 0}, {0, 0}, 1, 0, 0xD360FC22 /* lsr x2, x1, #32 */},
+};
+constexpr uint32_t kWideNopWords[][2] = {{0x9fd14c, 0xF2C05A1A}, {0x9fd504, 0xF2C05A1A}};
 constexpr size_t kStubBack = Module::kProbeAreaSize + 16384;
 
 uint32_t branch(const void* from, const void* to) {
@@ -151,6 +163,36 @@ void handheld(Module& main, double shape) {
         stub += 8;
     }
     printf("[resolution] GOD EATER 3: the handheld picture and scene from the runtime (main+0xe9b4ec, 0xe9b4fc, 0xe9b520)\n");
+    if (shape <= 0 || std::fabs(shape - 16.0 / 9.0) < 0.01) return;
+    for (const HandheldSite& h : kWide)
+        for (int k = 0; k < 4; k++)
+            if (h.words[k] && (h.at / 4 + k >= words || text[h.at / 4 + k] != h.words[k])) {
+                printf("[aspect] main+%#x isn't the handheld UI's 1280x720: the HUD stays 16:9\n", h.at + 4 * k);
+                return;
+            }
+    for (const auto& w : kWideNopWords)
+        if (text[w[0] / 4] != w[1]) {
+            printf("[aspect] main+%#x isn't the handheld UI's 1280x720: the HUD stays 16:9\n", w[0]);
+            return;
+        }
+    for (const HandheldSite& h : kWide) {
+        uint32_t* site = &text[h.at / 4];
+        int n = 0;
+        stub[n] = 0x58000000u | ((6u - n) << 5) | h.reg;
+        n++;
+        stub[n++] = 0xF9400000u | (h.reg << 5) | h.reg;
+        if (h.keep) stub[n++] = h.keep;
+        stub[n] = branch(&stub[n], &text[h.back / 4]);
+        n++;
+        while (n < 6) stub[n++] = 0xD503201F;
+        const uint64_t entry = reinterpret_cast<uint64_t>(&table[h.index]);
+        memcpy(&stub[6], &entry, 8);
+        *site = branch(site, stub);
+        for (uint32_t nop : h.nops)
+            if (nop) text[nop / 4] = 0xD503201F;
+        stub += 8;
+    }
+    printf("[aspect] GOD EATER 3: the handheld UI at the screen's shape too (main+0x1383fb4, 0x9fd130, 0x9fd4f8, 0xf0b718)\n");
 }
 
 }  // namespace
