@@ -368,7 +368,8 @@ void ge3_handheld(int chosen, float rate) {
     const int screen_w = std::clamp(static_cast<int>(std::lround(720 * ge3_shape() / 8)) * 8, 640, 1920);
     int lines = static_cast<int>(std::lround((chosen > 0 ? chosen : 640) * rate));
     lines = std::clamp(lines, 120, ge3_target_lines());
-    int width = static_cast<int>(std::lround(lines * static_cast<double>(screen_w) / 720.0));
+    // (rounded down, as the game's own 1137 for 640 lines of 1280x720)
+    int width = static_cast<int>(lines * static_cast<double>(screen_w) / 720.0);
     if (width > ge3_target_width()) {
         width = ge3_target_width();
         lines = static_cast<int>(width * 720.0 / screen_w);

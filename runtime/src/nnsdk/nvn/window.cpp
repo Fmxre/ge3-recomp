@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "nnsdk/nvn/res_probe.h"
 #include "nnsdk/nvn/commands.h"
 #include "nnsdk/nvn/driver.h"
 #include "nnsdk/nvn/flags.h"
@@ -1962,7 +1963,10 @@ void nvnWindowSetCrop(void* window, int x, int y, int w, int h) {
     if (!win) return;
     static VkRect2D logged{};  // DEPURACIÓN: cada recorte nuevo
     const VkRect2D crop{{x, y}, {static_cast<uint32_t>(std::max(w, 0)), static_cast<uint32_t>(std::max(h, 0))}};
-    if (memcmp(&crop, &logged, sizeof crop) != 0) NVN_LOG("recorte de la ventana %d,%d %dx%d\n", x, y, w, h), logged = crop;
+    if (memcmp(&crop, &logged, sizeof crop) != 0) {
+        NVN_LOG("recorte de la ventana %d,%d %dx%d\n", x, y, w, h), logged = crop;
+        nvn::res_probe::hit("SetCrop", w, h);  // PROBE (GOD EATER 3's aspect ratio): where the game sets it
+    }
     win->crop = crop;
 }
 // NVNrectangle: x, y, ancho, alto.

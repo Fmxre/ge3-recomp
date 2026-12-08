@@ -24,8 +24,6 @@
 #include <mutex>
 #include <thread>
 
-#include <unistd.h>
-
 #include "nnsdk/host.h"
 #include "nnsdk/ini.h"
 #include "nnsdk/runtime.h"
@@ -79,65 +77,11 @@ int turbo_percent() {
 constexpr uint8_t kGe3Build[8] = {0xC0, 0xF1, 0x44, 0xF5, 0x13, 0x9F, 0x54, 0x2E};
 constexpr uint64_t kGe3Limiter = 0x492db30;
 
-// GOD EATER 3's 3D resolution, live (Settings → Display → 3D resolution). The scene's targets are made once, at the
-// size loader/ge3_display.cpp sets (1600x900, or 1920x1080 / 2560x1440 if chosen at the start: NIER_GE3_ESCENA). Inside
-// them the game draws at a share of that size, its own scene viewport scale: two floats (width, height) at
-// *(main+0x81341d8)+0x3fd0, 1.0 in the retail game, read by every pass that sizes the scene (the camera, the post
-// effects, main+0x1046748 -> CPostEffect::SetRenderSceneViewportScale). A lower resolution is that share: written
-// while the game runs (checked every half second), so it changes at once, down to 240 lines.
-constexpr uint64_t kGe3SceneObject = 0x81341d8, kGe3SceneScale = 0x3fd0;
-
-int ge3_target_lines() {
-    static const int lines = [] {
-        int w = 0, h = 0;
-        if (const char* s = getenv("NIER_GE3_ESCENA")) sscanf(s, "%d %d", &w, &h);
-        return h >= 240 && h <= 2160 ? h : 900;
-    }();
-    return lines;
-}
-
-// The lines chosen (0: the targets' own)
-int ge3_chosen_lines() {
-    static const struct {
-        const char* file;
-        int lines;
-    } kLive[] = {{"ge3_res_240", 240}, {"ge3_res_360", 360}, {"ge3_res_480", 480}, {"ge3_res_540", 540},
-                 {"ge3_res_720", 720}, {"ge3_res_810", 810}};
-    const nnsdk::ini::Values values = nnsdk::ini::read();
-    for (const auto& c : kLive) {
-        const bool there = access((nnsdk::ini::data_dir() + "/" + c.file).c_str(), F_OK) == 0;
-        if (nnsdk::ini::on(values, c.file, there)) return c.lines;
-    }
-    return 0;
-}
-
-void ge3_scene_scale(const NnsdkHost& h, float& logged) {
-    uint64_t object = 0;
-    memcpy(&object, h.main_base + kGe3SceneObject, sizeof object);
-    if (object < 0x10000 || (object & 7)) return;
-    auto* scale = reinterpret_cast<volatile float*>(object + kGe3SceneScale);
-    const float now_w = scale[0], now_h = scale[1];
-    if (!(now_w > 0.05f && now_w <= 1.0f && now_h > 0.05f && now_h <= 1.0f)) return;  // not what we know
-    const int target = ge3_target_lines(), chosen = ge3_chosen_lines();
-    const float want = chosen > 0 && chosen < target ? static_cast<float>(chosen) / static_cast<float>(target) : 1.0f;
-    if (now_w != want || now_h != want) {
-        scale[0] = want;
-        scale[1] = want;
-    }
-    if (want != logged) {
-        printf("[resolution] the scene at %d lines (x%.3f of the %d-line targets)\n",
-               static_cast<int>(target * want + 0.5f), want, target);
-        logged = want;
-    }
-}
-
 void ge3_limiter_thread() {
     const NnsdkHost& h = nnsdk::host();
     int64_t logged = -1;
-    float scale_logged = -1;
-    for (int tick = 0;; tick++) {
+    for (;;) {
         std::this_thread::sleep_for(std::chrono::milliseconds(33));
-        if (tick % 15 == 0) ge3_scene_scale(h, scale_logged);
         uint64_t object = 0;
         memcpy(&object, h.main_base + kGe3Limiter, sizeof object);
         if (object < 0x10000 || (object & 7)) continue;  // not made yet

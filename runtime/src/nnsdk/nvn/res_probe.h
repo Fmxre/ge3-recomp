@@ -25,9 +25,10 @@
 
 namespace nvn::res_probe {
 
-// (GOD EATER 3's 1600x900 was found with this: loader/ge3_display.cpp; no longer logged)
+// (GOD EATER 3's 1600x900 was found with this: loader/ge3_display.cpp. PROBE now: its 1280x720 handheld picture, which
+// the window crop and the HUD's viewports keep with a wider screen)
 inline bool scene_size(int w, int h) {
-    return (w == 900 && h == 540) || (w == 1350 && h == 810);
+    return (w == 900 && h == 540) || (w == 1350 && h == 810) || (w == 1280 && h == 720);
 }
 
 // The game's writable data inside main (from /proc/self/maps: rw ranges in [base, base + size)), searched once.
