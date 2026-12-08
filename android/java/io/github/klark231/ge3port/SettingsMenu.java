@@ -1012,18 +1012,18 @@ final class SettingsMenu {
                             + "next start, so places and effects stutter only the first time.",
                     "尚无着色器包。游戏用到的每个着色器都会在游玩时存入包中，下次启动起预先编译，场景和特效只在首次出现时卡顿。"));
         } else {
-            note(tr("No shader pack yet. It's made from your game files by itself the first time the game starts (a "
-                            + "few minutes, in the background), or with the button below; the game's shaders are then prepared "
-                            + "ahead, so new areas and effects don't stutter the first time.",
-                    "尚无着色器包。首次启动游戏时会自动由游戏文件生成（后台几分钟），也可用下方按钮生成；之后会预先编译游戏的着色器，新区域和特效首次出现时不再卡顿。"));
+            note(tr("No shader pack from the game files yet (made on the start screen the first time, or with the button "
+                            + "below). Until then, each shader the game uses is kept as you play and prepared from the next "
+                            + "start.",
+                    "尚未由游戏文件生成着色器包（首次启动时在启动画面生成，或用下方按钮生成）。在此之前，游戏用到的着色器会在游玩时保存，并从下次启动起预先编译。"));
         }
         if (Game.SHADER_PACKAGE) action(tr("Make the shader pack from the game files", "由游戏文件生成着色器包"),
                 tr("Reads every shader in the game's archives (resource/target/nx/pack/mount/retail, the patch's "
-                        + "newer ones too) into ge3_shaders_game.pack. A few minutes. Prepared from the next start.",
+                        + "newer ones too) into ge3_shaders_game.pack, with a progress bar. About two minutes. Prepared from the next start.",
                         "读取游戏档案（resource/target/nx/pack/mount/retail，含补丁中的新版本）中的全部着色器，生成 ge3_shaders_game.pack。需要几分钟。下次启动起开始预先编译。"),
                 () -> {
                     dialog.dismiss();
-                    activity.buildShaderPack(false);
+                    activity.buildShaderPack();
                 });
         flag(tr("Keep new shaders in the pack", "将新着色器加入包"),
                 tr("Adds each shader the game uses for the first time. Applies at once.",

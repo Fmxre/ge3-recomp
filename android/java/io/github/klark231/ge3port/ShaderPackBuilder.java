@@ -37,8 +37,19 @@ final class ShaderPackBuilder {
     // The archives, the patch first (any other .pkh there is read too, after these)
     private static final String[] ARCHIVES = {"archive_patch10", "archive00", "archive01"};
 
+    // What the build is at: a line of text and how far (0..100, by the archives' bytes read); cancelled() stops it
     interface Progress {
-        void at(String what);
+        void at(String what, int percent);
+
+        default boolean cancelled() {
+            return false;
+        }
+    }
+
+    static final class Cancelled extends IOException {
+        Cancelled() {
+            super("cancelled");
+        }
     }
 
     // The game's romfs folder, from rutas.txt (the start screen writes it); null if it isn't there
@@ -94,6 +105,16 @@ final class ShaderPackBuilder {
         File pack = new File(data, ShaderPack.GAME + ".build");
         int programs = 0, files = 0, withShaders = 0;
         StringBuilder where = new StringBuilder();
+        // How much there is to read, for the percentage
+        long total = 0, read = 0;
+        java.util.List<Entry[]> all = new java.util.ArrayList<>();
+        for (File[] a : archives) {
+            Entry[] es = entries(a[0]);
+            all.add(es);
+            for (Entry e : es) total += e.stored();
+        }
+        total = Math.max(1, total);
+        int lastPercent = -1;
         try {
             Set<Long> seen = new HashSet<>();
             int count = 0;
@@ -103,17 +124,23 @@ final class ShaderPackBuilder {
             try (RandomAccessFile out = new RandomAccessFile(pack, "rw")) {
                 out.setLength(0);
                 out.write(new byte[] {'R', 'S', 'P', 'K', 1, 0, 0, 0, 0, 0, 0, 0});
-                for (File[] a : archives) {
+                for (int ai = 0; ai < archives.length; ai++) {
+                    File[] a = archives[ai];
                     String name = a[0].getName();
-                    Entry[] entries = entries(a[0]);
+                    Entry[] entries = all.get(ai);
                     int found = 0;
                     try (RandomAccessFile pk = new RandomAccessFile(a[1], "r")) {
                         long pkLength = pk.length();
                         for (int i = 0; i < entries.length; i++) {
                             Entry e = entries[i];
-                            if ((i & 511) == 0)
-                                progress.at(String.format(Locale.ROOT, "Reading %s (%d / %d), %d shaders…", name, i,
-                                        entries.length, count));
+                            read += e.stored();
+                            int percent = (int) (read * 100 / total);
+                            if (percent != lastPercent || (i & 511) == 0) {
+                                if (progress.cancelled()) throw new Cancelled();
+                                lastPercent = percent;
+                                progress.at(String.format(Locale.ROOT, "%s: %d shaders so far",
+                                        name.substring(0, name.length() - 4), count), Math.min(99, percent));
+                            }
                             if (e.size < CONTROL + 8 || e.size > MAX_FILE || e.offset + e.stored() > pkLength) continue;
                             if (m.capacity() < e.size)
                                 m = ByteBuffer.allocateDirect((int) Math.min(MAX_FILE, Math.max(e.size, (long) m.capacity() * 2)))
@@ -175,6 +202,9 @@ final class ShaderPackBuilder {
                     programs, withShaders, where, game.length() / 1048576.0, (System.currentTimeMillis() - start) / 1000);
             writeMarker(data, done);
             return done;
+        } catch (Cancelled e) {
+            writeMarker(data, "skipped (make it in Settings -> Performance -> Shader pack)");
+            throw e;
         } catch (IOException | RuntimeException e) {
             writeMarker(data, "failed: " + e.getMessage());
             throw e instanceof IOException ? (IOException) e : new IOException(e.toString(), e);

@@ -25,8 +25,9 @@
 
 namespace nvn::res_probe {
 
+// (GOD EATER 3: its scene targets are 1600x900 in a 1920x1080 window, the size from a setting of its own somewhere)
 inline bool scene_size(int w, int h) {
-    return (w == 900 && h == 540) || (w == 1350 && h == 810);
+    return (w == 900 && h == 540) || (w == 1350 && h == 810) || (w == 1600 && h == 900);
 }
 
 // The game's writable data inside main (from /proc/self/maps: rw ranges in [base, base + size)), searched once.
@@ -56,6 +57,10 @@ inline void scan_main_data() {
             else if (v == 900 && words[i + 1] == 540) what = "int 900,540";
             else if (v == 1350 && words[i + 1] == 810) what = "int 1350,810";
             else if (v == 1280 && words[i + 1] == 720) what = "int 1280,720";
+            else if (v == 1600 && words[i + 1] == 900) what = "int 1600,900";
+            else if (v == 1920 && words[i + 1] == 1080) what = "int 1920,1080";
+            else if (v == 0x3F555555u || v == 0x3F555556u) what = "float 0.8333";
+            else if (v == 0x44C80000u && words[i + 1] == 0x44610000u) what = "float 1600,900";
             if (!what) continue;
             hits++;
             NVN_LOG("[res probe] %s at main+0x%" PRIxPTR "\n", what, a - lo + i * 4);
