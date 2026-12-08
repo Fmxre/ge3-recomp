@@ -6,11 +6,11 @@
 // value over it when a start-up setting (*(main+0x47ac430)+0x34, a height in lines) is above 0, which it isn't in the
 // retail game: so writing the float before the game starts sets the scene's resolution.
 //
-// The screen's shape (Settings → Screen → Aspect ratio, experimental): the struct has three 1920x1080 pairs, at +0x20
-// (the screen the scene's size and the camera follow), +0x30 and +0x4c (copied as the game's window size at
-// main+0xe96b70). All three take the chosen shape: wider ones keep the 1920 width and lose lines (21:9: 1920x824; the
-// game's window textures are 1920x1080 at most), narrower ones keep the 1080 lines (4:3: 1440x1080), in steps of 8.
-// How the HUD fits the new shape is the game's own doing.
+// The screen's shape (Settings → Screen → Aspect ratio, experimental), as the PC game's ultrawide fix does it: its
+// struct is the same, {1920, 1080, 1.0, 1.0, 1920, 1080} on PC, and the fix (God.Eater.3.2560x1080.Fix.exe, 2022)
+// writes 2560x1080 over the first pair only (+0x20 here: the screen the scene's size and the camera follow) and leaves
+// the second (+0x30, the window) as it is. Here the first pair gets 1080 lines times the shape (21:9: 2520x1080, 4:3:
+// 1440x1080), in steps of 8; the others stay 1920x1080 (the window textures and the HUD's own layout).
 //
 // Chosen with a file in the data folder (Settings): ge3_res_1080 (1920x1080, the screen's own) or _1440 (2560x1440,
 // more than the screen: sharper, much more GPU work) make the targets that big; otherwise they're the game's own
@@ -45,7 +45,6 @@ constexpr Choice kChoices[] = {
 };
 
 // The pairs, as offsets from kScreen
-constexpr size_t kPairs[] = {0x0, 0x10, 0x2c};
 
 double chosen_shape() {
     if (nnsdk::ini::on("aspect_4_3")) return 4.0 / 3.0;
@@ -62,22 +61,17 @@ double chosen_shape() {
 void set_shape(Module& main) {
     const double shape = chosen_shape();
     if (shape <= 0 || std::fabs(shape - 16.0 / 9.0) < 0.01) return;
-    if (kScreen + 0x34 > main.size) return;
-    for (size_t p : kPairs) {
-        const auto* pair = reinterpret_cast<const uint32_t*>(main.base + kScreen + p);
-        if (pair[0] != 1920 || pair[1] != 1080) {
-            printf("[aspect] main+%#zx isn't 1920x1080 (%ux%u): the shape isn't touched\n", kScreen + p, pair[0], pair[1]);
-            return;
-        }
+    if (kScreen + 0x18 > main.size) return;
+    auto* first = reinterpret_cast<uint32_t*>(main.base + kScreen);
+    const auto* window = reinterpret_cast<const uint32_t*>(main.base + kScreen + 0x10);
+    if (first[0] != 1920 || first[1] != 1080 || window[0] != 1920 || window[1] != 1080) {
+        printf("[aspect] main+%#zx isn't 1920x1080 .. 1920x1080 (%ux%u, %ux%u): the shape isn't touched\n", kScreen,
+               first[0], first[1], window[0], window[1]);
+        return;
     }
-    int w = 1920, h = 1080;
-    if (shape > 16.0 / 9.0) h = std::max(360, static_cast<int>(std::lround(1920 / shape / 8)) * 8);
-    else w = std::max(640, static_cast<int>(std::lround(1080 * shape / 8)) * 8);
-    for (size_t p : kPairs) {
-        auto* pair = reinterpret_cast<uint32_t*>(main.base + kScreen + p);
-        pair[0] = static_cast<uint32_t>(w), pair[1] = static_cast<uint32_t>(h);
-    }
-    printf("[aspect] GOD EATER 3: the screen at %dx%d (%.3f:1, experimental)\n", w, h, shape);
+    const int w = std::clamp(static_cast<int>(std::lround(1080 * shape / 8)) * 8, 640, 3840);
+    first[0] = static_cast<uint32_t>(w);
+    printf("[aspect] GOD EATER 3: the screen at %dx1080 (%.3f:1, the window stays 1920x1080; experimental)\n", w, shape);
 }
 
 }  // namespace

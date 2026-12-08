@@ -430,13 +430,12 @@ final class SettingsMenu {
 
         header(tr("Screen", "屏幕"));
         exclusiveRestart(tr("Aspect ratio (experimental)", "宽高比（实验）"),
-                tr("The shape the game draws its picture at. 16:9 is the game's own, with black bars at the sides on a long "
-                        + "phone. 21:9 or Stretch makes the picture as wide as the phone: 1920 wide with fewer lines (21:9: "
-                        + "1920x824), so more of the world shows at the sides if the game widens its camera with it. How the "
-                        + "HUD fits is the game's own: if it looks wrong, set 16:9 back and send the report. The game restarts "
-                        + "to apply it (asked first).",
-                        "游戏绘制画面的比例。默认 16:9，长屏两侧留黑。21:9 或铺满屏幕时画面与手机同宽：宽 1920、行数减少（21:9 为 1920×824），若游戏随之加宽镜头，两侧可看到更多场景。"
-                                + "HUD 如何适配由游戏自己决定：若显示异常，请改回 16:9 并发送报告。需要重启游戏生效（会先询问）。"),
+                tr("The shape of the game's 3D view, the way the PC game's ultrawide fix does it: 21:9 or Stretch on a "
+                        + "long phone shows more of the world at the sides (21:9: a 2520x1080 view), 4:3 less. The HUD keeps "
+                        + "its own 16:9 layout. Experimental: if the picture looks wrong, set 16:9 back and send the report. "
+                        + "The game restarts to apply it (asked first).",
+                        "游戏 3D 视野的比例，做法与 PC 版超宽屏补丁相同：长屏手机选 21:9 或铺满屏幕时两侧可看到更多场景（21:9 为 2520×1080 视野），4:3 则更少。HUD 保持自身的 16:9 布局。"
+                                + "实验功能：若画面异常，请改回 16:9 并发送报告。需要重启游戏生效（会先询问）。"),
                 new String[] {tr("Default (16:9)", "默认（16:9）"), tr("Force 4:3", "强制 4:3"), tr("Force 21:9", "强制 21:9"),
                         tr("Force 16:10", "强制 16:10"), tr("Stretch to screen", "铺满屏幕")},
                 new String[] {null, "aspect_4_3", "aspect_21_9", "aspect_16_10", "aspect_stretch"});
