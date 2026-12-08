@@ -6997,6 +6997,22 @@ bool Executor::ensure_image(Texture& t, VkCommandBuffer cmd) {
     if (cmd == cmd_) note_gpu_work();
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0,
                          nullptr, 1, &b);
+    // A new colour target or storage image starts at zero, as the game's pool memory does on the Switch. Left UNDEFINED,
+    // it holds whatever the driver's memory held: zeros on a fresh Adreno allocation, but old data on Mali and in memory
+    // we reuse after a scene change (GOD EATER 3 on a Mali-G720 after a mission: the history and effect buffers it
+    // reads before writing every texel started with old floats, NaNs among them, and its bloom turned them into red and
+    // green glare that stayed). Compressed and depth images aren't render targets here; <data>/sin_imagen_a_cero: as before.
+    if (!depth && !bcn_kind && ii.samples == VK_SAMPLE_COUNT_1_BIT &&
+        (ii.usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT)) && !NVN_FLAG("sin_imagen_a_cero")) {
+        VkClearColorValue zero{};
+        VkImageSubresourceRange range{t.aspect, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS};
+        vkCmdClearColorImage(cmd, t.image, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &range);
+        VkMemoryBarrier m{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        m.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        m.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &m, 0, nullptr,
+                             0, nullptr);
+    }
     return true;
 }
 
