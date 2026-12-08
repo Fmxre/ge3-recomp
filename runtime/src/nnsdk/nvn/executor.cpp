@@ -19541,11 +19541,12 @@ void wait_idle() {
 // that fits the screen, centred, black around it. Never stretched: the rectangle has the shape the game renders at
 // (`content`: 16:9, or the chosen shape when the game started with it, loader/game_window.cpp, so a shape chosen while
 // it runs shows from the next start). The HUD over a wider world: hud_place.
+// Stretch to screen (aspect_stretch, live) is Eden's: the picture as it is, stretched over the whole screen.
 void picture_rect(VkExtent2D screen, float content, VkExtent2D* out, VkOffset2D* at) {
     const float aspect = content > 0.1f ? content : 16.0f / 9.0f;
     *out = screen;
     *at = {};
-    if (!screen.width || !screen.height) return;
+    if (!screen.width || !screen.height || NVN_FLAG("aspect_stretch")) return;
     const float shape = static_cast<float>(screen.width) / static_cast<float>(screen.height);
     if (shape > aspect + 0.01f) out->width = std::max(1u, static_cast<uint32_t>(std::lround(screen.height * aspect)));
     else if (shape < aspect - 0.01f) out->height = std::max(1u, static_cast<uint32_t>(std::lround(screen.width / aspect)));

@@ -62,11 +62,7 @@ double chosen_shape() {
     if (nnsdk::ini::on("aspect_4_3")) return 4.0 / 3.0;
     if (nnsdk::ini::on("aspect_16_10")) return 16.0 / 10.0;
     if (nnsdk::ini::on("aspect_21_9")) return 21.0 / 9.0;
-    if (nnsdk::ini::on("aspect_stretch")) {
-        int w = 0, h = 0;
-        if (const char* s = getenv("NIER_PANTALLA")) sscanf(s, "%d %d", &w, &h);
-        if (w > 0 && h > 0) return double(std::max(w, h)) / std::min(w, h);  // (the game starts in landscape)
-    }
+    // (Stretch to screen isn't a shape for the game: the runtime stretches its 16:9 picture over the screen, as Eden)
     return 0;
 }
 
@@ -128,6 +124,14 @@ void handheld(Module& main, double shape) {
     char forma[32];
     snprintf(forma, sizeof forma, "%.6f", shape > 0 ? shape : 16.0 / 9.0);
     setenv("NIER_GE3_FORMA", forma, 1);
+    // The table's first values, before the game reads them: the game sets the window's crop from the first record
+    // (main+0x1050c7c, once), so the screen has to have its shape from the start (the runtime keeps it after).
+    if (shape > 0) {
+        const int w = std::clamp(static_cast<int>(std::lround(720 * shape / 8)) * 8, 640, 1920);
+        const int scene_w = static_cast<int>(640.0 * w / 720.0);
+        table[0] = static_cast<uint64_t>(w) | 720ull << 32;
+        table[1] = static_cast<uint64_t>(scene_w) | 640ull << 32;
+    }
     auto* stub = reinterpret_cast<uint32_t*>(main.patch_area + Module::kPatchAreaSize - kStubBack);
     for (const HandheldSite& h : kHandheld) {
         uint32_t* site = &text[h.at / 4];
