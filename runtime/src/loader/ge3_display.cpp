@@ -12,12 +12,24 @@
 // the second (+0x30, the window) as it is. Here the first pair gets 1080 lines times the shape (21:9: 2520x1080, 4:3:
 // 1440x1080), in steps of 8; the others stay 1920x1080 (the window textures and the HUD's own layout).
 //
+// Handheld (the census of 2026-12-08): the game doesn't draw at that struct's sizes but at its handheld picture, 1280x720
+// for the HUD (and the window's crop) with the 3D scene at 1137x640 (8/9 of it) in the corner of the 1600x900 targets.
+// Those come from a record main+0xe9b4ec..0xe9b52c writes each frame as immediates:
+//     mov x10, #1137 / movk x10, #640, lsl 32       (the scene)       -> +0x8
+//     mov x9, #1280 / movk x9, #720, lsl 32         (the screen)      -> +0x0, +0x10
+//     mov x10, #1.0 / movk #8/9 (two floats)        (the scene's share) -> +0x18
+// Each becomes a load from nnsdk_ge3_handheld (nnsdk/nvn/scene_resolution.cpp), which the runtime keeps up to date every
+// frame: the 3D resolution chosen (live, up to the targets' size), the dynamic step and the screen's shape (21:9:
+// 1680x720 of the 1920x1080 window). The shape goes to the runtime in NIER_GE3_FORMA.
+//
 // Chosen with a file in the data folder (Settings): ge3_res_1080 (1920x1080, the screen's own) or _1440 (2560x1440,
 // more than the screen: sharper, much more GPU work) make the targets that big; otherwise they're the game's own
 // 1600x900, and the lower ones (ge3_res_240 .. _810) are a share of them the game draws at, changed live
 // (nnsdk/game_speed.cpp, ge3_scene_scale). The targets' size goes to the runtime in NIER_GE3_ESCENA. The words around
 // it are checked first: another version of the game gets nothing.
 #include "loader/ge3_display.h"
+
+#include "loader/imports.h"
 
 #include <algorithm>
 #include <cmath>
@@ -74,11 +86,75 @@ void set_shape(Module& main) {
     printf("[aspect] GOD EATER 3: the screen at %dx1080 (%.3f:1, the window stays 1920x1080; experimental)\n", w, shape);
 }
 
+// The handheld record's immediates (see the top), each through a stub that loads its value from nnsdk_ge3_handheld
+struct HandheldSite {
+    uint32_t at, back;       // the first instruction, where the stub goes back to
+    uint32_t words[4];       // what must be there (0: not checked)
+    uint32_t nops[2];        // instructions after it that go (0: none)
+    unsigned reg, index;     // the register and the table's entry
+    uint32_t keep;           // an instruction between them to run in the stub (0: none)
+};
+constexpr HandheldSite kHandheld[] = {
+    {0xe9b4ec, 0xe9b4f0, {0xD2808E2A, 0, 0, 0}, {0xe9b510, 0}, 10, 1, 0},
+    {0xe9b4fc, 0xe9b504, {0xD280A009, 0xF2C05A09, 0, 0}, {0, 0}, 9, 0, 0},
+    {0xe9b520, 0xe9b530, {0xD2A7F00A, 0x4EA1D801, 0xF2D1C72A, 0xF2E7EC6A}, {0, 0}, 10, 2, 0x4EA1D801},
+};
+constexpr size_t kStubBack = Module::kProbeAreaSize + 16384;
+
+uint32_t branch(const void* from, const void* to) {
+    const intptr_t delta = (reinterpret_cast<intptr_t>(to) - reinterpret_cast<intptr_t>(from)) / 4;
+    return 0x14000000u | (static_cast<uint32_t>(delta) & 0x3FFFFFF);
+}
+
+void handheld(Module& main, double shape) {
+    auto* table = reinterpret_cast<uint64_t*>(nnsdk_symbol("nnsdk_ge3_handheld"));
+    if (!table) {
+        printf("[resolution] no nnsdk_ge3_handheld: the handheld picture isn't touched\n");
+        return;
+    }
+    auto* text = reinterpret_cast<uint32_t*>(main.base + main.seg_off[0]);
+    const size_t words = main.seg_size[0] / 4;
+    for (const HandheldSite& h : kHandheld) {
+        for (int k = 0; k < 4; k++)
+            if (h.words[k] && (h.at / 4 + k >= words || text[h.at / 4 + k] != h.words[k])) {
+                printf("[resolution] main+%#x isn't the handheld record: not touched\n", h.at + 4 * k);
+                return;
+            }
+    }
+    if (text[0xe9b510 / 4] != 0xF2C0500A) {
+        printf("[resolution] main+0xe9b510 isn't the handheld record: not touched\n");
+        return;
+    }
+    char forma[32];
+    snprintf(forma, sizeof forma, "%.6f", shape > 0 ? shape : 16.0 / 9.0);
+    setenv("NIER_GE3_FORMA", forma, 1);
+    auto* stub = reinterpret_cast<uint32_t*>(main.patch_area + Module::kPatchAreaSize - kStubBack);
+    for (const HandheldSite& h : kHandheld) {
+        uint32_t* site = &text[h.at / 4];
+        int n = 0;
+        stub[n] = 0x58000000u | ((6u - n) << 5) | h.reg;  // ldr xR, stub+24 (the entry's address)
+        n++;
+        stub[n++] = 0xF9400000u | (h.reg << 5) | h.reg;   // ldr xR, [xR]
+        if (h.keep) stub[n++] = h.keep;
+        stub[n] = branch(&stub[n], &text[h.back / 4]);
+        n++;
+        while (n < 6) stub[n++] = 0xD503201F;  // nop
+        const uint64_t entry = reinterpret_cast<uint64_t>(&table[h.index]);
+        memcpy(&stub[6], &entry, 8);
+        *site = branch(site, stub);
+        for (uint32_t nop : h.nops)
+            if (nop) text[nop / 4] = 0xD503201F;
+        stub += 8;
+    }
+    printf("[resolution] GOD EATER 3: the handheld picture and scene from the runtime (main+0xe9b4ec, 0xe9b4fc, 0xe9b520)\n");
+}
+
 }  // namespace
 
 void configure(Module& main) {
     if (memcmp(main.build_id, kBuild, sizeof kBuild) != 0) return;
     set_shape(main);
+    handheld(main, chosen_shape());
     const Choice* chosen = nullptr;
     for (const Choice& c : kChoices)
         if (nnsdk::ini::on(c.file)) chosen = &c;

@@ -2411,7 +2411,7 @@ final class SettingsMenu {
         "60fps", "fps_20", "fps_25", "fps_40", "fps_45", "sin_fsr", "af_4x", "sin_af", "no_hud_frametime", "no_hud_cpu",
         "no_hud_gpu", "no_hud_ram", "no_hud_heat", "no_hud_shaders", "lsfg", "lsfg_flujo_50", "lsfg_flujo_100", "lsfg_media",
         "lsfg_guarda", "sin_sombras", "sin_sombras_dinamicas", "sombras_media", "sombras_baja", "texturas_media", "texturas_baja", "resolution_240", "resolution_360", "resolution_432", "resolution_480",
-        "resolution_576", "resolution_648", "resolution_720", "ge3_res_240", "ge3_res_360", "ge3_res_480", "ge3_res_540", "ge3_res_720", "ge3_res_810", "ge3_res_1080", "ge3_res_1440", "dynres_standard", "dynres_wide", "sin_precalentado", "sin_pipelines_async", "pipeline_threads_1", "pipeline_threads_2",
+        "resolution_576", "resolution_648", "resolution_720", "ge3_res_240", "ge3_res_360", "ge3_res_480", "ge3_res_540", "ge3_res_720", "ge3_res_810", "ge3_res_900", "ge3_res_1080", "ge3_res_1440", "dynres_standard", "dynres_wide", "sin_precalentado", "sin_pipelines_async", "pipeline_threads_1", "pipeline_threads_2",
         "pipeline_threads_3", "pipeline_threads_6", "async_present", "gpu_unswizzle", "no_shader_record", "no_shader_warmup",
         "migas", "capture_button", "capture_button_on", "fg_builtin", "fg_target_60", "fg_target_90", "fg_target_120", "lod_25", "lod_50", "lod_75", "lod_150", "lod_200", "sombras_minima", "sombras_dos_cascadas", "sombras_una_cascada", "sombras_lejanas_alternas", "no_quad_derivatives", "no_return_mali", "sin_area", "sin_store_ops", "sin_clear_diferido", "sin_shuffle_qualcomm", "sin_return_qualcomm", "sin_spirv_opt", "sin_entradas_enteras", "short_subgroups", "no_robust", "perf_stats", "sin_prepase", "mali_subgroups", "robusto", "aspect_4_3", "aspect_21_9", "aspect_16_10", "aspect_stretch", "hud_stretch", "hud_spread", "no_bc_astc", "bc_on_cpu", "sync_astc", "astc_cache_in_data_folder", "barreras_justas", "barrier_bits", "sin_aplazar_graficos", "no_adpf", "low_memory", "memory_saver", "memory_saver_balanced", "memory_saver_strong", "shader_warmup_fast", "sin_bindless_arrays",
         "sin_afinidad", "video_hw", "registro", "botones_xbox",
@@ -2460,7 +2460,7 @@ final class SettingsMenu {
     // were made at (1600x900, the game's own) it changes at once; 1080p and 1440p make bigger targets, so the game
     // restarts for them (asked), and so does going back to the game's own from one of them.
     private static final String[] RES_FILES = {null, "ge3_res_240", "ge3_res_360", "ge3_res_480", "ge3_res_540",
-            "ge3_res_720", "ge3_res_810", "ge3_res_1080", "ge3_res_1440"};
+            "ge3_res_720", "ge3_res_810", "ge3_res_900", "ge3_res_1080", "ge3_res_1440"};
     private static String startedTargets;  // the big targets this run of the game started with (null: the game's own)
     private static boolean startedKnown;
 
@@ -2470,14 +2470,13 @@ final class SettingsMenu {
             startedKnown = true;
         }
         choice(tr("3D resolution", "3D 分辨率"),
-                tr("The size the game draws its 3D scene at, inside its 1920x1080 picture (the menus and the HUD stay "
-                        + "sharp). The game's own is 1600x900. Lower: blurrier, much less GPU work; those change at once. "
-                        + "1080p and 1440p (more than the screen: sharper, a lot more GPU work and memory) need the game "
-                        + "to restart (asked first).",
-                        "游戏绘制 3D 场景的尺寸（在 1920×1080 画面内；菜单和 HUD 保持清晰）。游戏默认 1600×900。调低更模糊，但 GPU 负载大幅降低，立即生效。1080p 与 1440p（高于屏幕分辨率：更锐利，GPU 与内存负担大很多）需要重启游戏（会先询问）。"),
-                new String[] {tr("Game's own (1600x900)", "游戏默认（1600×900）"), "240p (427x240)", "360p (640x360)",
-                        "480p (853x480)", "540p (960x540)", "720p (1280x720)", "810p (1440x810)", "1080p (1920x1080)",
-                        "1440p (2560x1440)"},
+                tr("The lines the game draws its 3D scene at (the menus and the HUD stay sharp). The game's own: 640 "
+                        + "handheld (1137x640), 900 docked. Up to 900 it changes at once; 1080p and 1440p (sharper, a lot "
+                        + "more GPU work and memory) need the game to restart (asked first). Lower: blurrier, much less "
+                        + "GPU work.",
+                        "游戏绘制 3D 场景的行数（菜单和 HUD 保持清晰）。游戏默认：掌机 640（1137×640），底座 900。900 以内立即生效；1080p 与 1440p（更锐利，GPU 与内存负担大很多）需要重启游戏（会先询问）。调低更模糊，但 GPU 负载大幅降低。"),
+                new String[] {tr("Game's own (640p handheld)", "游戏默认（掌机 640p）"), "240p", "360p", "480p", "540p",
+                        "720p", "810p", "900p", "1080p", "1440p"},
                 () -> {
                     for (int i = RES_FILES.length - 1; i > 0; i--)
                         if (has(RES_FILES[i])) return i;

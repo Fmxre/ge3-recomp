@@ -263,11 +263,8 @@ void screen_probe() {
             now[11], now[12]);
 }
 
-void scene_resolution(int64_t period_ns) {
-    SceneResolution& s = g_scene;
-    res_probe::census_tick();
-    if (!check(s)) return;
-    if (getenv("NIER_ANCHO_JUEGO") || NVN_FLAG("registro")) screen_probe();
+// Our dynamic resolution step (dynres_standard / dynres_wide), moved once a frame from the game's GPU time: its factor
+float regulate(SceneResolution& s, int64_t period_ns) {
     const bool wide = NVN_FLAG("dynres_wide"), standard = !wide && NVN_FLAG("dynres_standard");
     const float* rates = wide ? kWide : kStandard;
     const int levels = wide ? static_cast<int>(std::size(kWide)) : static_cast<int>(std::size(kStandard));
@@ -307,8 +304,135 @@ void scene_resolution(int64_t period_ns) {
             }
         }
     }
+    return (wide || standard) ? rates[s.level] : 1.0f;
+}
+
+// GOD EATER 3 (build C0F144F5139F542E): the 3D resolution through the game's own scene viewport scale, two floats (width,
+// height) at *(main+0x81341d8)+0x3fd0, 1.0 in the retail game, read by every pass that sizes the scene (the camera, the
+// post effects, main+0x1046748 -> CPostEffect::SetRenderSceneViewportScale). The scene's targets are made once, at the
+// size loader/ge3_display.cpp sets (1600x900, or 1920x1080 / 2560x1440 for 1080p / 1440p: NIER_GE3_ESCENA); the game
+// draws at a share of them. That share is the chosen lines (Settings → Display → 3D resolution, ge3_res_*, live) out of
+// the targets' times our dynamic resolution step, written every frame it differs.
+constexpr uint8_t kGe3Build[8] = {0xC0, 0xF1, 0x44, 0xF5, 0x13, 0x9F, 0x54, 0x2E};
+constexpr size_t kGe3SceneObject = 0x81341d8, kGe3SceneScale = 0x3fd0;
+
+bool ge3() {
+    static const bool is = nnsdk::host().main_base && memcmp(nnsdk::host().main_build_id, kGe3Build, sizeof kGe3Build) == 0;
+    return is;
+}
+
+int ge3_target_lines() {
+    static const int lines = [] {
+        int w = 0, h = 0;
+        if (const char* e = getenv("NIER_GE3_ESCENA")) sscanf(e, "%d %d", &w, &h);
+        return h >= 120 && h <= 2160 ? h : 900;
+    }();
+    return lines;
+}
+
+int ge3_chosen_lines() {
+    // (NVN_FLAG wants a literal: one per line)
+    return NVN_FLAG("ge3_res_240") ? 240 : NVN_FLAG("ge3_res_360") ? 360 : NVN_FLAG("ge3_res_480") ? 480
+         : NVN_FLAG("ge3_res_540") ? 540 : NVN_FLAG("ge3_res_720") ? 720 : NVN_FLAG("ge3_res_810") ? 810
+         : NVN_FLAG("ge3_res_900") ? 900 : NVN_FLAG("ge3_res_1080") ? 1080 : NVN_FLAG("ge3_res_1440") ? 1440 : 0;
+}
+
+// The handheld picture (loader/ge3_display.cpp: the record at main+0xe9b4ec loads these each frame): [0] the screen
+// (width | 720 << 32), [1] the scene (width | lines << 32), [2] two floats (1.0, the scene's lines / 720)
+}  // namespace nvn
+extern "C" __attribute__((visibility("default"))) volatile uint64_t nnsdk_ge3_handheld[3] = {
+    1280ull | 720ull << 32, 1137ull | 640ull << 32, 0x3F638E393F800000ull};
+namespace nvn {
+
+int ge3_target_width() {
+    static const int width = [] {
+        int w = 0, h = 0;
+        if (const char* e = getenv("NIER_GE3_ESCENA")) sscanf(e, "%d %d", &w, &h);
+        return w >= 160 && w <= 4096 ? w : 1600;
+    }();
+    return width;
+}
+
+double ge3_shape() {
+    static const double shape = [] {
+        const char* e = getenv("NIER_GE3_FORMA");
+        const double v = e ? atof(e) : 0.0;
+        return v > 0.5 && v < 4.0 ? v : 16.0 / 9.0;
+    }();
+    return shape;
+}
+
+// Handheld: the screen as wide as the shape at 720 lines (in steps of 8, no wider than the 1920 window), the scene at the
+// chosen lines (the game's own: 640) times the dynamic step, no bigger than the targets
+void ge3_handheld(int chosen, float rate) {
+    const int screen_w = std::clamp(static_cast<int>(std::lround(720 * ge3_shape() / 8)) * 8, 640, 1920);
+    int lines = static_cast<int>(std::lround((chosen > 0 ? chosen : 640) * rate));
+    lines = std::clamp(lines, 120, ge3_target_lines());
+    int width = static_cast<int>(std::lround(lines * static_cast<double>(screen_w) / 720.0));
+    if (width > ge3_target_width()) {
+        width = ge3_target_width();
+        lines = static_cast<int>(width * 720.0 / screen_w);
+    }
+    const float share = static_cast<float>(lines) / 720.0f;
+    uint32_t share_bits;
+    memcpy(&share_bits, &share, 4);
+    const uint64_t screen = static_cast<uint64_t>(screen_w) | 720ull << 32;
+    const uint64_t scene = static_cast<uint64_t>(width) | static_cast<uint64_t>(lines) << 32;
+    const uint64_t floats = 0x3F800000ull | static_cast<uint64_t>(share_bits) << 32;
+    if (nnsdk_ge3_handheld[1] != scene || nnsdk_ge3_handheld[0] != screen) {
+        static int logged = 0;
+        if (logged++ < 60) NVN_LOG("[resolution] handheld: the scene at %dx%d, the picture %dx720\n", width, lines, screen_w);
+    }
+    nnsdk_ge3_handheld[0] = screen;
+    nnsdk_ge3_handheld[1] = scene;
+    nnsdk_ge3_handheld[2] = floats;
+}
+
+void ge3_scene(SceneResolution& s, int64_t period_ns) {
+    uint64_t object = 0;
+    memcpy(&object, main_at(kGe3SceneObject), sizeof object);
+    if (object < 0x10000 || (object & 7)) return;
+    auto* scale = reinterpret_cast<volatile float*>(object + kGe3SceneScale);
+    const float now_w = scale[0], now_h = scale[1];
+    if (!(now_w > 0.05f && now_w <= 1.0f && now_h > 0.05f && now_h <= 1.0f)) return;  // not what we know
+    const int target = ge3_target_lines(), chosen = ge3_chosen_lines();
+    const float rate = regulate(s, period_ns);
+    if (!nnsdk::tv_mode()) {
+        // Handheld: the sizes go through the game's handheld record; its own scale stays whole
+        ge3_handheld(chosen, rate);
+        if (now_w != 1.0f || now_h != 1.0f) {
+            scale[0] = 1.0f;
+            scale[1] = 1.0f;
+        }
+        return;
+    }
+    const float base = chosen > 0 && chosen < target ? static_cast<float>(chosen) / static_cast<float>(target) : 1.0f;
+    const float want = std::max(0.1f, base * rate);
+    if (now_w != want || now_h != want) {
+        scale[0] = want;
+        scale[1] = want;
+    }
+    static float logged = -1;
+    static int lines_logged = 0;
+    if (want != logged && lines_logged < 60) {
+        NVN_LOG("[resolution] the scene at %d lines (x%.3f of the %d-line targets)\n", static_cast<int>(target * want + 0.5f),
+                want, target);
+        logged = want;
+        lines_logged++;
+    }
+}
+
+void scene_resolution(int64_t period_ns) {
+    SceneResolution& s = g_scene;
+    if (ge3()) {
+        ge3_scene(s, period_ns);
+        return;
+    }
+    res_probe::census_tick();
+    if (!check(s)) return;
+    if (getenv("NIER_ANCHO_JUEGO") || NVN_FLAG("registro")) screen_probe();
+    const float rate = regulate(s, period_ns);
     const int height = base_height();
-    const float rate = (wide || standard) ? rates[s.level] : 1.0f;
     const bool games_own = height == 0 && rate == 1.0f;
 
     if (s.remake) ask_remake(s);
