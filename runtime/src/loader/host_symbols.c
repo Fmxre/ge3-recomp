@@ -62,6 +62,11 @@ extern char _ZTISt9exception[], _ZTISt12length_error[], _ZTISt12out_of_range[], 
     _ZTVSt12length_error[], _ZTVSt12out_of_range[], _ZTVSt16invalid_argument[], _ZSt7nothrow[];
 extern char _ZTVN10__cxxabiv117__class_type_infoE[], _ZTVN10__cxxabiv120__si_class_type_infoE[],
     _ZTVN10__cxxabiv121__vmi_class_type_infoE[];
+// GOD EATER 3: typeinfo de bool e int (lanza y captura esos tipos) y las vtables de los typeinfo de punteros y
+// funciones. Tienen que ser los de esta libc++abi: copiados del sdk (como datos) apuntaban a su código sin reubicar.
+extern char _ZTIb[], _ZTIi[], _ZTVN10__cxxabiv119__pointer_type_infoE[], _ZTVN10__cxxabiv120__function_type_infoE[];
+// sincosf: bionic la declara solo con _GNU_SOURCE.
+void sincosf(float, float*, float*);
 
 // ioctl de bionic está sobrecargada (FORTIFY): un envoltorio con el tercer argumento de siempre (en AArch64 los
 // argumentos variádicos van en los mismos registros).
@@ -78,6 +83,7 @@ static const HostSymbol kSymbols[] = {
     S(__cxa_guard_acquire), S(__cxa_guard_release), S(__cxa_pure_virtual), S(_ZSt9terminatev),
     S(_ZTVN10__cxxabiv117__class_type_infoE), S(_ZTVN10__cxxabiv120__si_class_type_infoE),
     S(_ZTVN10__cxxabiv121__vmi_class_type_infoE),
+    S(_ZTIb), S(_ZTIi), S(_ZTVN10__cxxabiv119__pointer_type_infoE), S(_ZTVN10__cxxabiv120__function_type_infoE),
     S(__dynamic_cast), S(__cxa_allocate_exception), S(__cxa_free_exception), {"__cxa_throw", (void*)&nier_cxa_throw}, S(__cxa_rethrow), S(__cxa_end_catch),
     S(_Unwind_Backtrace), S(_Unwind_GetIP), S(_ZNKSt9exception4whatEv), S(_ZNSt9exceptionD2Ev),
     S(_ZNSt11logic_errorC2EPKc), S(_ZNSt11logic_errorC2ERKS_), S(_ZNSt12length_errorD1Ev),
@@ -112,6 +118,9 @@ static const HostSymbol kSymbols[] = {
     S(rewind), S(feof),
     S(ferror), S(fflush), S(fgetc), S(fputc), S(fputs), S(putc), S(putchar), S(puts), S(printf), S(fprintf),
     S(vfprintf), S(sprintf), S(snprintf), S(vsprintf), S(vsnprintf), S(sscanf), S(swprintf),
+    // GOD EATER 3: lectura con formato (también de texto ancho; wchar_t es de 4 bytes en las dos) y conversión
+    // multibyte con el locale "C", como wcsrtombs; mbstate_t mide 8 bytes en las dos.
+    S(fscanf), S(fwscanf), S(swscanf), S(vswprintf), S(mbsinit), S(mbsrtowcs), S(mbstowcs),
 
     // Descriptores y DIR* de bionic (open y opendir de libnnsdk traducen la ruta y abren con bionic).
     S(read), S(close), S(lseek), S(fstat), S(readdir), S(closedir), S(getpid), S(nanosleep), S(htons), S(ntohs),
@@ -139,7 +148,9 @@ static const HostSymbol kSymbols[] = {
     S(atanh), S(cbrt), S(cbrtf), S(cos), S(cosf), S(cosh), S(coshf), S(erf), S(erfc), S(exp), S(exp2),
     S(exp2f), S(expf), S(fmod), S(fmodf), S(frexp), S(hypot), S(hypotf), S(ldexp), S(ldexpf), S(log),
     S(log10), S(log10f), S(log2), S(log2f), S(logf), S(modf), S(modff), S(pow), S(powf), S(sin), S(sinf),
-    S(sinh), S(sinhf), S(sqrt), S(sqrtf), S(tan), S(tanf), S(tanh), S(tanhf),
+    S(sinh), S(sinhf), S(sqrt), S(sqrtf), S(tan), S(tanf), S(tanh), S(tanhf), S(sincosf),
+    // usleep: el hilo duerme de verdad, como con nanosleep.
+    S(usleep),
 };
 
 const HostSymbol* host_symbols(size_t* count) {

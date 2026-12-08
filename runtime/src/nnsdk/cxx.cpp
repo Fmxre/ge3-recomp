@@ -519,6 +519,33 @@ __attribute__((noinline)) void _ZdlPvSt11align_val_t(void* p, size_t) {
     nnsdk::host().game_free(p);
 }
 
+// operator new/delete y sus variantes de array: GOD EATER 3 (como Persona 5 Royal) los importa del SDK: main no
+// los exporta, pero su malloc/free sí son suyos (el operator new del SDK llama a ese malloc). Así el juego reserva
+// con su allocator, y nuestro propio código (la libc++ estática de aquí también acaba en estos nombres) con malloc,
+// que es lo que libera el operator delete de aquí. Los juegos que exportan los suyos (MH Rise, MH Stories 2) siguen
+// usando los de main: el loader resuelve primero contra main.
+static void* new_from(const void* caller, size_t size) {
+    if (from_runtime(caller)) {
+        void* p = malloc(size ? size : 1);
+        if (!p) throw std::bad_alloc();
+        return p;
+    }
+    void* p = nnsdk::host().game_malloc(size ? size : 1);
+    if (!p) throw std::bad_alloc();
+    return p;
+}
+static void delete_from(void* p, const void* caller) {
+    if (!p) return;
+    if (from_runtime(caller)) return free(p);
+    nnsdk::host().game_free(p);
+}
+extern "C" {
+__attribute__((noinline)) void* _Znwm(size_t size) { return new_from(__builtin_return_address(0), size); }
+__attribute__((noinline)) void* _Znam(size_t size) { return new_from(__builtin_return_address(0), size); }
+__attribute__((noinline)) void _ZdlPv(void* p) { delete_from(p, __builtin_return_address(0)); }
+__attribute__((noinline)) void _ZdaPv(void* p) { delete_from(p, __builtin_return_address(0)); }
+}
+
 // chrono: steady_clock en nanosegundos, system_clock en microsegundos (libc++).
 int64_t _ZNSt3__16chrono12steady_clock3nowEv() { return clock_ns(CLOCK_MONOTONIC); }
 int64_t _ZNSt3__16chrono12system_clock3nowEv() { return clock_ns(CLOCK_REALTIME) / 1000; }

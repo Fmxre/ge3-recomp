@@ -14,6 +14,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <memory>
@@ -31,6 +32,11 @@ void InitializeMutex(MutexType* m, bool recursive, int lock_level);
 void InitializeConditionVariable(ConditionVariableType* c);
 void BroadcastConditionVariable(ConditionVariableType* c);
 ThreadType* GetCurrentThread();
+Result CreateThread(ThreadType* t, ThreadFunction fn, void* arg, void* stack, size_t stack_size, int priority);
+void StartThread(ThreadType* type);
+void WaitThread(ThreadType* type);
+void DestroyThread(ThreadType* type);
+void SetThreadName(ThreadType* type, const char* name);
 }  // namespace nn::os
 
 namespace {
@@ -81,9 +87,86 @@ RwLock& rwlock(const void* key) {
     return *slot;
 }
 
+// pthread_create: un hilo de nn::os (pthread_t es su ThreadType*, como en la musl de Nintendo), así lleva el TLS del
+// juego, su nombre y su afinidad como los demás. La función devuelve void*: se guarda para pthread_join.
+struct PosixThread {
+    void* (*fn)(void*);
+    void* arg;
+    void* result;
+};
+
+std::mutex g_posix_m;
+std::unordered_map<const void*, PosixThread*> g_posix;  // ThreadType* -> lo suyo, hasta el join
+
+void posix_entry(void* p) {
+    auto* t = static_cast<PosixThread*>(p);
+    t->result = t->fn(t->arg);
+}
+
+// Tamaño de la pila: el primer campo del pthread_attr_t de musl (__u.__s[0]), si es razonable; si no, 1 MB.
+size_t posix_stack_size(const pthread_attr_t* a) {
+    size_t size = 0;
+    if (a) memcpy(&size, a, sizeof size);
+    return size >= 16 * 1024 && size <= 64 * 1024 * 1024 ? size : 1024 * 1024;
+}
+
+constexpr size_t kThreadTypeBytes = 0x400;  // el ThreadType de la consola mide 0x1c0: sobra
+constexpr int kDefaultPriority = 16;        // nn::os::DefaultThreadPriority
+
 }  // namespace
 
 extern "C" {
+
+int nngame_pthread_create(pthread_t* out, const pthread_attr_t* attr, void* (*fn)(void*), void* arg) {
+    if (!out || !fn) return EINVAL;
+    auto* type = static_cast<os::ThreadType*>(calloc(1, kThreadTypeBytes));
+    auto* t = new PosixThread{fn, arg, nullptr};
+    if (!type) {
+        delete t;
+        return EAGAIN;
+    }
+    if (os::CreateThread(type, posix_entry, t, nullptr, posix_stack_size(attr), kDefaultPriority).value != 0) {
+        delete t;
+        free(type);
+        return EAGAIN;
+    }
+    os::SetThreadName(type, "pthread");
+    {
+        std::lock_guard lock(g_posix_m);
+        g_posix[type] = t;
+    }
+    *out = reinterpret_cast<pthread_t>(type);  // antes de arrancar: el hilo puede leerlo enseguida
+    os::StartThread(type);
+    return 0;
+}
+
+int nngame_pthread_join(pthread_t thread, void** result) {
+    auto* type = reinterpret_cast<os::ThreadType*>(thread);
+    if (type == os::GetCurrentThread()) return EDEADLK;
+    PosixThread* t = nullptr;
+    {
+        std::lock_guard lock(g_posix_m);
+        auto it = g_posix.find(type);
+        if (it == g_posix.end()) return ESRCH;  // no es de pthread_create, o ya tuvo su join
+        t = it->second;
+        g_posix.erase(it);
+    }
+    os::WaitThread(type);
+    if (result) *result = t->result;
+    os::DestroyThread(type);
+    delete t;
+    free(type);
+    return 0;
+}
+
+int nngame_pthread_setname_np(pthread_t thread, const char* name) {
+    os::SetThreadName(reinterpret_cast<os::ThreadType*>(thread), name);
+    return 0;
+}
+
+// La afinidad la reparte el runtime (núcleos grandes para los hilos críticos): la del juego no se aplica.
+int nngame_pthread_setaffinity_np(pthread_t, size_t, const void*) { return 0; }
+
 
 pthread_t nngame_pthread_self() { return reinterpret_cast<pthread_t>(os::GetCurrentThread()); }
 
@@ -118,6 +201,7 @@ int nngame_pthread_mutex_unlock(pthread_mutex_t* m) {
     os::UnlockMutex(mutex(m));
     return 0;
 }
+int nngame_pthread_mutex_trylock(pthread_mutex_t* m) { return os::TryLockMutex(mutex(m)) ? 0 : EBUSY; }
 
 // --- Variables de condición (el atributo no se mira: nn::os no tiene reloj ni pshared) ---
 
