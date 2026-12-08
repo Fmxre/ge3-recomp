@@ -162,6 +162,7 @@ add_library(loader_core OBJECT
   src/loader/run.cpp
   src/loader/game_window.cpp
   src/loader/model_detail.cpp
+  src/loader/ge3_mods.cpp
   src/loader/nso.cpp
   src/loader/imports.cpp
   src/loader/crash.cpp

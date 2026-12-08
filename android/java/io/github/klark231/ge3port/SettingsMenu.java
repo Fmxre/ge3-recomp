@@ -1288,8 +1288,8 @@ final class SettingsMenu {
                         + "(textures, materials, sounds). Game files load on the next start.",
                 "支持 Switch MOD（romfs/）和 PC .arc MOD：添加 PC MOD 时会把其 .arc 转换为 Switch 格式（贴图、材质、音效）。游戏文件在下次启动时加载。"));
         action(tr("Add a mod (.zip, .rar or .7z)", "添加 MOD（.zip、.rar 或 .7z）"),
-                tr("A zip, rar or 7z with a romfs/, nativeNXx64/, nativePC/ or nativeDX11x64/ folder, or cheats/. Restart to apply its game files.",
-                        "含 romfs/、nativeNXx64/、nativePC/、nativeDX11x64/ 或 cheats/ 目录的 ZIP、RAR 或 7Z。游戏文件需重启生效。"),
+                tr("A zip, rar or 7z with a resource/ folder (Switch or PC mods: PC textures and models aren't read yet), a romfs/ folder, or cheats/. Restart to apply its game files.",
+                        "含 resource/ 目录（Switch 或 PC 模组：暂不支持 PC 的贴图和模型）、romfs/ 目录或 cheats/ 的 ZIP、RAR 或 7Z。游戏文件需重启生效。"),
                 () -> {
                     dialog.dismiss();
                     activity.importMod();

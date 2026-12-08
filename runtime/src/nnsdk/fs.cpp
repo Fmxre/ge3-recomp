@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -150,9 +151,11 @@ const std::vector<std::string>& mod_roots() {
         if (DIR* d = opendir(dir.c_str())) {
             while (const dirent* e = readdir(d)) {
                 if (e->d_name[0] == '.' || e->d_name[0] == '#') continue;
-                const std::string root = dir + "/" + e->d_name + "/romfs";
+                // <mod>/romfs/..., or a PC mod's folder copied in as it is (GOD EATER 3: <mod>/resource/...)
+                const std::string mod = dir + "/" + e->d_name;
                 struct stat st;
-                if (stat(root.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) r.push_back(root);
+                if (stat((mod + "/romfs").c_str(), &st) == 0 && S_ISDIR(st.st_mode)) r.push_back(mod + "/romfs");
+                else if (stat((mod + "/resource").c_str(), &st) == 0 && S_ISDIR(st.st_mode)) r.push_back(mod);
             }
             closedir(d);
         }
@@ -171,6 +174,12 @@ std::string host_path(const char* path, Mount* out = nullptr) {
     std::string name = colon ? std::string(path, colon - path) : path;
     const char* rest = colon ? colon + 1 : "";
     while (*rest == '/') rest++;
+    // "rom:/rom:/x" (GOD EATER 3 puts its romfs' name before a path that already has it: a mod's file, see
+    // nnsdk_mod_redirect) is rom:/x
+    if (colon && strncmp(rest, name.c_str(), name.size()) == 0 && rest[name.size()] == ':') {
+        rest += name.size() + 1;
+        while (*rest == '/') rest++;
+    }
     Mount m;
     {
         std::lock_guard lock(g_mounts_m);
@@ -683,6 +692,73 @@ Result RenameDirectory(const char* from, const char* to) {
 }
 
 }  // namespace nn::fs
+
+// GOD EATER 3 keeps its files in PK archives, found by a hash of the path, so a loose file in a mod's romfs/ is never
+// asked for by its own path. loader/ge3_mods.cpp sends every path the game opens (main+0x10607c0 and +0x1061a20, after
+// they're made "resource/..." with '/' and the language) through nnsdk_mod_redirect first: one a mod has becomes
+// "rom:/<the mod's path>", which isn't in any archive, so the game opens it from the romfs as a file of its own
+// (as its own test/ folder does, main+0x1062030) and host_path takes it from the mod. Case doesn't count (PC mods come
+// from Windows); the first mod by folder name wins for a file two have. Read once (from the next start, as host_path).
+namespace {
+
+struct ModIndex {
+    std::map<std::string, std::string> files;  // lower-case "resource/..." -> the mod's own spelling
+    size_t pc_only = 0;                         // resource/target/win/...: the PC's formats, not the Switch's
+};
+
+std::string lower(std::string s) {
+    for (char& c : s) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+void index_tree(const std::string& root, const std::string& rel, ModIndex& index) {
+    DIR* d = opendir((root + "/" + rel).c_str());
+    if (!d) return;
+    while (const dirent* e = readdir(d)) {
+        if (e->d_name[0] == '.') continue;
+        const std::string r = rel + "/" + e->d_name;
+        struct stat st;
+        if (stat((root + "/" + r).c_str(), &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) {
+            index_tree(root, r, index);
+        } else if (S_ISREG(st.st_mode)) {
+            const std::string key = lower(r);
+            if (key.rfind("resource/target/win/", 0) == 0) index.pc_only++;
+            else index.files.emplace(key, r);
+        }
+    }
+    closedir(d);
+}
+
+const ModIndex& mod_index() {
+    static const ModIndex index = [] {
+        ModIndex i;
+        for (const std::string& root : mod_roots()) index_tree(root, "resource", i);
+        if (!i.files.empty() || i.pc_only)
+            printf("[mods] %zu file(s) the game will take from mods%s\n", i.files.size(),
+                   i.pc_only ? (", " + std::to_string(i.pc_only) +
+                                " left out (resource/target/win/: PC textures and models, not the Switch's)").c_str()
+                             : "");
+        return i;
+    }();
+    return index;
+}
+
+}  // namespace
+
+extern "C" __attribute__((visibility("default"))) size_t nnsdk_mod_file_count() { return mod_index().files.size(); }
+
+// path: the game's 256-byte buffer, "resource/..."
+extern "C" __attribute__((visibility("default"))) void nnsdk_mod_redirect(char* path) {
+    const ModIndex& index = mod_index();
+    if (index.files.empty() || strncmp(path, "resource/", 9) != 0) return;
+    auto it = index.files.find(lower(path));
+    if (it == index.files.end() || it->second.size() + 5 >= 256) return;
+    static std::atomic<int> logged{0};
+    if (logged++ < 64) printf("[mods] %s from a mod\n", path);
+    memcpy(path, "rom:/", 5);
+    memcpy(path + 5, it->second.c_str(), it->second.size() + 1);
+}
 
 namespace nnsdk {
 

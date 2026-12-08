@@ -1,4 +1,5 @@
 #include "loader/game_window.h"
+#include "loader/ge3_mods.h"
 #include "loader/model_detail.h"
 #include "loader/run.h"
 
@@ -298,6 +299,7 @@ int nier_run(const RunConfig& cfg) {
     game_patches(g_main);
     game_window::configure(g_main);  // Display → Aspect ratio (game_window.h)
     model_detail::configure(g_main);  // Graphics → Render distance (model_detail.h)
+    ge3_mods::configure(g_main);      // GOD EATER 3: files from mods (ge3_mods.h)
     if (!probe::install(g_main, err) || !tls::patch(g_main, err) ||
         !protect(g_main, err))
         die(err);

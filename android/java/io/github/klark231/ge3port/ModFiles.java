@@ -21,7 +21,9 @@ import java.util.zip.ZipInputStream;
 
 // The mods folder, as Eden lays out a game's add-ons (as the MH Rise port's): <data>/mods/<name>/romfs/... (files that
 // replace the game's, runtime/src/nnsdk/fs.cpp) and <data>/mods/<name>/cheats/<build id>.txt (Atmosphere cheats,
-// cheats.cpp). A folder whose name starts with '#' is turned off. MH Stories 2 is an MT Framework game: its files are
+// cheats.cpp). GOD EATER 3: a mod is a resource/ tree (PC mods too: resource/common/ is the same on both), put under
+// romfs/; the game takes those files over the ones in its archives (runtime/src/loader/ge3_mods.cpp). A folder copied in
+// as it is (<data>/mods/<name>/resource/...) works as well. A folder whose name starts with '#' is turned off. MH Stories 2 is an MT Framework game: its files are
 // .arc archives (and a few loose ones) under nativeNXx64/ in the romfs, so a Switch mod is that tree with the .arc files
 // it replaces. A PC mod is the same kind of tree under nativeDX11x64/ (or nativePC/, for Stracker's bootleg-nativepc,
 // which layers .arc files over the PC game's by the same relative paths): it's taken onto nativeNXx64/ as well, and its
@@ -60,7 +62,7 @@ final class ModFiles {
             m.dir = d;
             m.on = !d.getName().startsWith("#");
             m.name = bare(d.getName());
-            m.romfs = new File(d, "romfs").isDirectory();
+            m.romfs = new File(d, "romfs").isDirectory() || new File(d, "resource").isDirectory();
             m.cheats = new File(d, "cheats").isDirectory();
             out.add(m);
         }
@@ -252,8 +254,9 @@ final class ModFiles {
                 throw new IOException("only .zip, .rar (RAR5) and .7z archives");
             }
             if (in.files + in.cheats == 0)
-                throw new IOException("nothing for the game in it (no romfs/, " + NATIVE + "/, nativePC/, nativeDX11x64/ or "
-                        + "cheats/ folder)");
+                throw new IOException(in.pcOnly > 0
+                        ? "only PC textures and models in it (resource/target/win/), which the Switch game can't read yet"
+                        : "nothing for the game in it (no romfs/, resource/ or cheats/ folder)");
             ArcPort.Result ported = ArcPort.portTree(new File(work, "romfs"));
             File dest = freeDir(data, folderName(filename, "Mod"));
             if (!work.renameTo(dest)) throw new IOException("can't make " + dest.getName());
@@ -271,6 +274,9 @@ final class ModFiles {
             } else if (in.pc) {
                 m.append(" (a PC mod, put on the Switch game's paths)");
             }
+            if (in.pcOnly > 0)
+                m.append(". Left out: ").append(in.pcOnly).append(" PC texture/model file(s) (resource/target/win/), "
+                        + "which the Switch game can't read yet");
             if (!ported.skipped.isEmpty())
                 m.append(". Left as on PC, may not show right: ").append(String.join(", ", ported.skipped));
             return m.toString();
@@ -301,7 +307,7 @@ final class ModFiles {
     // The files of one archive going into a mod folder
     private static final class Import {
         final File work;
-        int files, cheats;
+        int files, cheats, pcOnly;  // pcOnly: GOD EATER 3 PC files the Switch game can't use (resource/target/win/)
         boolean pc;
         // where each file came from (how deep in the archive): two copies of one game file, the shallower one wins
         final java.util.Map<String, Integer> depth = new java.util.HashMap<>();
@@ -313,7 +319,10 @@ final class ModFiles {
             if (path.contains("../")) throw new IOException("the archive has a path that leaves its folder");
             if (NOT_THE_MOD.matcher(path).find()) return;
             String target = place(path);
-            if (target == null) return;
+            if (target == null) {
+                if (path.toLowerCase(Locale.ROOT).contains("resource/target/win/")) pcOnly++;
+                return;
+            }
             int d = path.length() - path.replace("/", "").length();
             Integer had = depth.get(target.toLowerCase(Locale.ROOT));
             if (had != null && had <= d) return;
@@ -334,6 +343,11 @@ final class ModFiles {
         String lower = path.toLowerCase(Locale.ROOT);
         int r = lower.indexOf("romfs/");
         if (r >= 0 && (r == 0 || lower.charAt(r - 1) == '/')) return "romfs/" + path.substring(r + 6);
+        // GOD EATER 3: a PC or Switch mod is a resource/ tree, on the same paths on both (resource/common/... is the
+        // same data; resource/target/win/ is the PC's textures and models, which the Switch game doesn't read)
+        int g = lower.indexOf("resource/");
+        if (g >= 0 && (g == 0 || lower.charAt(g - 1) == '/'))
+            return lower.startsWith("resource/target/win/", g) ? null : "romfs/" + path.substring(g);
         int n = lower.indexOf(NATIVE.toLowerCase(Locale.ROOT) + "/");
         if (n >= 0 && (n == 0 || lower.charAt(n - 1) == '/')) return "romfs/" + NATIVE + path.substring(n + NATIVE.length());
         for (String pc : new String[] {"nativepc/", "nativedx11x64/"}) {
