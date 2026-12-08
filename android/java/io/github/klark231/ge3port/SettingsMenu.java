@@ -413,30 +413,20 @@ final class SettingsMenu {
                 });
 
         header(tr("Resolution", "分辨率"));
-        note(tr("The game's 3D resolution. In handheld mode the field and battles are drawn at up to 1280x720, with the "
-                + "game's own dynamic width (it narrows the picture when busy); the title and save menus at 900x540. Lower: "
-                + "blurrier, much less GPU work. Experimental: if the picture breaks, set it back to Game's own and send log.txt.",
-                "游戏的 3D 分辨率。掌机模式下野外与战斗最高以 1280×720 绘制，并由游戏自行动态调整宽度；标题与存档菜单为 900×540。调低更模糊，但 GPU 负载大幅降低。实验功能：如画面异常，请改回“游戏默认”并发送 log.txt。"));
-        exclusive(tr("Base resolution", "基础分辨率"),
-                tr("Game's own: as above. The others fix the scene's height (both sides scale, the game's dynamic width is "
-                        + "off); the menu scenes keep their own share of it. In docked mode the same share of 1080p. Applies "
-                        + "at once.", "游戏默认：如上。其他选项固定场景高度（宽高同比例，关闭游戏自身的动态宽度）；菜单场景按比例调整。底座模式按 1080p 同比例调整。立即生效。"),
-                new String[] {tr("Game's own", "游戏默认"), "240p (448x240)", "360p (640x368)", "432p (768x432)", "480p (832x480)",
-                        "576p (1024x576)", "648p (1152x656)", "720p (1280x720)"},
-                new String[] {null, "resolution_240", "resolution_360", "resolution_432", "resolution_480", "resolution_576",
-                        "resolution_648", "resolution_720"});
+        exclusive(tr("3D resolution", "3D 分辨率"),
+                tr("The size the game draws its 3D scene at, inside its 1920x1080 picture (the menus and the HUD stay "
+                        + "sharp). The game's own is 1600x900. Lower: blurrier, much less GPU work. 1440p is more than the "
+                        + "screen: sharper edges, a lot more GPU work and memory (strong phones). Restart the game after "
+                        + "changing it.",
+                        "游戏绘制 3D 场景的尺寸（在 1920×1080 画面内；菜单和 HUD 保持清晰）。游戏默认 1600×900。调低更模糊，但 GPU 负载大幅降低。1440p 高于屏幕分辨率：边缘更锐利，GPU 与内存负担大很多（适合高端手机）。更改后请重启游戏。"),
+                new String[] {tr("Game's own (1600x900)", "游戏默认（1600×900）"), "540p (960x540)", "720p (1280x720)",
+                        "810p (1440x810)", "1080p (1920x1080)", "1440p (2560x1440)"},
+                new String[] {null, "ge3_res_540", "ge3_res_720", "ge3_res_810", "ge3_res_1080", "ge3_res_1440"});
         flag(tr("Docked mode", "底座模式"),
                 tr("The game thinks it's on the dock: its TV picture (1080p output, about twice the pixels of handheld) and "
                         + "your controls as player 1's Pro Controller. Much more work for the GPU: for strong phones. Takes "
                         + "effect on the next start.", "使用主机的电视模式（1080p 输出，像素约为掌机的两倍），控制器作为玩家一的 Pro 手柄。GPU 负载较高，下次启动生效。"),
                 TV_MODE, false);
-        exclusive(tr("Dynamic resolution", "动态分辨率"),
-                tr("If the GPU can't finish a frame in time, the resolution goes down in steps and back up when there's "
-                        + "room. Standard: down to 73 % of the base. Wide: down to half (for weak phones). Off: always the "
-                        + "base. Experimental, off by default for now. Applies at once.",
-                        "GPU 来不及完成一帧时逐级降低分辨率，有余力时再升高。标准：最低为基础分辨率的 73%。宽范围：最低为一半（适合弱机）。关闭：固定为基础分辨率。实验功能，目前默认关闭。立即生效。"),
-                new String[] {tr("Off", "关闭"), tr("Standard", "标准"), tr("Wide", "宽范围")},
-                new String[] {null, "dynres_standard", "dynres_wide"});
 
         header(tr("Screen", "屏幕"));
         exclusive(tr("Aspect ratio", "宽高比"),
@@ -2429,7 +2419,7 @@ final class SettingsMenu {
         "60fps", "fps_20", "fps_25", "fps_40", "fps_45", "sin_fsr", "af_4x", "sin_af", "no_hud_frametime", "no_hud_cpu",
         "no_hud_gpu", "no_hud_ram", "no_hud_heat", "no_hud_shaders", "lsfg", "lsfg_flujo_50", "lsfg_flujo_100", "lsfg_media",
         "lsfg_guarda", "sin_sombras", "sin_sombras_dinamicas", "sombras_media", "sombras_baja", "texturas_media", "texturas_baja", "resolution_240", "resolution_360", "resolution_432", "resolution_480",
-        "resolution_576", "resolution_648", "resolution_720", "dynres_standard", "dynres_wide", "sin_precalentado", "sin_pipelines_async", "pipeline_threads_1", "pipeline_threads_2",
+        "resolution_576", "resolution_648", "resolution_720", "ge3_res_540", "ge3_res_720", "ge3_res_810", "ge3_res_1080", "ge3_res_1440", "dynres_standard", "dynres_wide", "sin_precalentado", "sin_pipelines_async", "pipeline_threads_1", "pipeline_threads_2",
         "pipeline_threads_3", "pipeline_threads_6", "async_present", "gpu_unswizzle", "no_shader_record", "no_shader_warmup",
         "migas", "capture_button", "capture_button_on", "fg_builtin", "fg_target_60", "fg_target_90", "fg_target_120", "lod_25", "lod_50", "lod_75", "lod_150", "lod_200", "sombras_minima", "sombras_dos_cascadas", "sombras_una_cascada", "sombras_lejanas_alternas", "no_quad_derivatives", "no_return_mali", "sin_area", "sin_store_ops", "sin_clear_diferido", "sin_shuffle_qualcomm", "sin_return_qualcomm", "sin_spirv_opt", "sin_entradas_enteras", "short_subgroups", "no_robust", "perf_stats", "sin_prepase", "mali_subgroups", "robusto", "aspect_4_3", "aspect_21_9", "aspect_16_10", "aspect_stretch", "hud_stretch", "hud_spread", "no_bc_astc", "bc_on_cpu", "sync_astc", "astc_cache_in_data_folder", "barreras_justas", "barrier_bits", "sin_aplazar_graficos", "no_adpf", "low_memory", "memory_saver", "memory_saver_balanced", "memory_saver_strong", "shader_warmup_fast", "sin_bindless_arrays",
         "sin_afinidad", "video_hw", "registro", "botones_xbox",

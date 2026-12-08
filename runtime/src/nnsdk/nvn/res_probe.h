@@ -25,9 +25,9 @@
 
 namespace nvn::res_probe {
 
-// (GOD EATER 3: its scene targets are 1600x900 in a 1920x1080 window, the size from a setting of its own somewhere)
+// (GOD EATER 3's 1600x900 was found with this: loader/ge3_display.cpp; no longer logged)
 inline bool scene_size(int w, int h) {
-    return (w == 900 && h == 540) || (w == 1350 && h == 810) || (w == 1600 && h == 900);
+    return (w == 900 && h == 540) || (w == 1350 && h == 810);
 }
 
 // The game's writable data inside main (from /proc/self/maps: rw ranges in [base, base + size)), searched once.
