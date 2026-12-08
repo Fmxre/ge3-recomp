@@ -1989,6 +1989,8 @@ private:
     // blanco y la imagen final salía en blanco y negro. <datos>/sin_capas (al crear la vista): una capa, como antes.
     uint32_t attachment_layers(const Texture& t, const TextureViewDesc& v) const;
     void clear_layers(const Texture& t, const TextureViewDesc& v, uint32_t* base, uint32_t* count) const;
+    // Far shadows at half rate (sombras_lejanas_alternas): this frame keeps the far cascade drawn the frame before.
+    bool far_cascade_kept(const Texture& t) const { return t.far_cascade_frame != 0 && t.far_cascade_frame == frame_; }
     uint32_t fb_layers_ = 1;  // las del framebuffer del pase abierto (para los borrados dentro del pase)
     // t: la textura que se muestrea con él (si es de un formato de color sin filtrado lineal en este Adreno, el sampler NEAREST).
     VkSampler sampler(Sampler* s, const Texture* t = nullptr);
@@ -6866,13 +6868,20 @@ bool Executor::ensure_image(Texture& t, VkCommandBuffer cmd) {
     // samples it with normalized coordinates, so only the framebuffer, the viewport and the scissor follow (as sombras_2x).
     t.shadow_atlas = format == VK_FORMAT_D32_SFLOAT && target == kTarget2D && t.desc.levels <= 1 && t.desc.samples <= 1 &&
                      t.desc.width >= 512 && t.desc.height == 3 * t.desc.width;
+    // God Eater 3's shadow cascades: one D16 2D array (1024x1024, 3 layers), a cascade per layer, nearest first, cleared
+    // once a frame and drawn a pass per layer, read with a plain sampler (the shader compares). The same settings apply,
+    // by layer instead of by height.
+    t.shadow_layers = format == VK_FORMAT_D16_UNORM && target == kTarget2DArray && t.desc.levels <= 1 &&
+                      t.desc.samples <= 1 && t.desc.width >= 512 && t.desc.width == t.desc.height && t.desc.depth >= 2 &&
+                      t.desc.depth <= 4;
+    t.shadow_atlas = t.shadow_atlas || t.shadow_layers;
     if (t.shadow_atlas && t.scale == 1.0f) {
         if (NVN_FLAG("sombras_minima")) t.scale = 0.25f;
         else if (NVN_FLAG("sombras_baja")) t.scale = 0.5f;
         else if (NVN_FLAG("sombras_media")) t.scale = 0.75f;
         if (t.scale != 1.0f)
-            NVN_LOG("shadow atlas %dx%d at %ux%u (Settings → Graphics → Shadow quality)\n", t.desc.width, t.desc.height,
-                    scaled(t.desc.width, t.scale), scaled(t.desc.height, t.scale));
+            NVN_LOG("shadow %s %dx%d at %ux%u (Settings → Graphics → Shadow quality)\n", t.shadow_layers ? "cascades" : "atlas",
+                    t.desc.width, t.desc.height, scaled(t.desc.width, t.scale), scaled(t.desc.height, t.scale));
     }
     ii.extent = {scaled(t.desc.width, t.scale),
                  scaled(t.desc.height, t.scale),
@@ -10789,6 +10798,10 @@ void Executor::flush_clears(const Texture* only) {
         // went as the camera moved.
         uint32_t base_layer = 0, layer_count = 1;
         clear_layers(*p.texture, v, &base_layer, &layer_count);
+        // Far shadows at half rate in the cascade array: the far layer (2) keeps last frame's on the frames it isn't drawn.
+        if (p.texture->shadow_layers && base_layer + layer_count > 2 && base_layer < 2 && NVN_FLAG("sombras_lejanas_alternas") &&
+            !NVN_FLAG("sombras_una_cascada") && !NVN_FLAG("sombras_dos_cascadas") && far_cascade_kept(*p.texture))
+            layer_count = 2 - base_layer;
         const VkImageSubresourceRange range{p.aspects, (v.flags & kViewLevels) ? static_cast<uint32_t>(v.base_level) : 0u, 1,
                                             base_layer, layer_count};
         note_gpu_work();
@@ -13465,8 +13478,12 @@ void Executor::draw(const cmd::Draw& in) {
     // cascades nothing is shadowed. A field frame: 289 draws in the nearest, 1016 in the middle, 641 in the far one.
     if (st_.rt.count == 0 && st_.rt.depth && st_.rt.depth->shadow_atlas && st_.viewport.height > 0.0f) {
         const int keep = NVN_FLAG("sombras_una_cascada") ? 1 : NVN_FLAG("sombras_dos_cascadas") ? 2 : 3;
-        const int cascade = static_cast<int>(st_.viewport.y / st_.viewport.height + 0.5f);
-        const bool reset = !in.indirect && in.index_type < 0 && in.count == 4 && in.instances <= 1;
+        // In the cascade array (God Eater 3) the cascade is the layer drawn; its layers are cleared, not reset by a strip
+        // (a cut layer stays cleared: nothing shadowed there).
+        const bool layered = st_.rt.depth->shadow_layers;
+        const int cascade = layered ? ((st_.rt.depth_view.flags & kViewLayers) ? std::max<int>(st_.rt.depth_view.base_layer, 0) : 0)
+                                    : static_cast<int>(st_.viewport.y / st_.viewport.height + 0.5f);
+        const bool reset = !layered && !in.indirect && in.index_type < 0 && in.count == 4 && in.instances <= 1;
         if (cascade >= keep && !reset) {
             if (frame_ == trace_frame_) prof_disabled_draws_++;
             return;
@@ -13475,9 +13492,10 @@ void Executor::draw(const cmd::Draw& in) {
         // ~1 900 atlas draws) is drawn every other frame, its reset strip included, and keeps what it holds in between
         // (the atlas has its memory to itself and its passes load it). Counted per atlas, so a new one (the battle's)
         // gets drawn on its first frame. Its matrix is this frame's, so the far shadows can lag a frame behind a fast turn.
+        // In the cascade array its clear skips that layer on the frames it isn't drawn (flush_clears, far_cascade_kept).
         if (cascade == 2 && keep == 3 && NVN_FLAG("sombras_lejanas_alternas")) {
             Texture& atlas = *st_.rt.depth;
-            if (atlas.far_cascade_frame != 0 && atlas.far_cascade_frame == frame_) {  // drawn the frame before
+            if (far_cascade_kept(atlas)) {  // drawn the frame before
                 if (frame_ == trace_frame_) prof_disabled_draws_++;
                 return;
             }

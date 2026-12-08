@@ -112,6 +112,7 @@ struct Texture {
     // one above the other) at 1/2 or 3/4 of its size. Same mechanism, any factor (scaled() in executor.cpp).
     float scale = 1.0f;
     bool shadow_atlas = false;  // that atlas (the shadow passes draw into it; Settings → Graphics → Shadows)
+    bool shadow_layers = false; // God Eater 3's: a D16 2D array, one cascade per layer (also shadow_atlas)
     uint64_t far_cascade_frame = 0;  // 1 + the executor frame its far cascade was last drawn in, 0: never (sombras_lejanas_alternas)
     bool vk_failed = false;    // no se pudo crear en Vulkan (formato sin soporte…): no reintentar
     bool mutable_format = true;  // imagen con MUTABLE_FORMAT: admite vistas con otro formato (ejecutor)

@@ -542,35 +542,35 @@ final class SettingsMenu {
     private void buildGraphics() {
         header(tr("Shadows", "阴影"));
         flag(tr("Shadows", "阴影"),
-                tr("All of them: characters, monsters and scenery. Off, the shadow map isn't drawn: less work for a weak "
-                        + "GPU. Applies at once.", "全部阴影：角色、怪物和场景。关闭后不绘制阴影贴图，可减轻弱 GPU 的负担。立即生效。"),
+                tr("All of them: characters, Aragami and scenery. Off, the shadow maps aren't drawn: less work for a weak "
+                        + "GPU. Applies at once.", "全部阴影：角色、荒神和场景。关闭后不绘制阴影贴图，可减轻弱 GPU 的负担。立即生效。"),
                 "sin_sombras", true);
         flag(tr("Dynamic shadows", "动态阴影"),
-                tr("The moving ones: the player, monsters, Monsties and people. Off, only the scenery casts shadows, and "
-                        + "the shadow passes skip every animated model (about 4 in 10 of their draws in the field). Applies at "
-                        + "once.", "会动的阴影：玩家、怪物、随行兽和人物。关闭后只有场景投射阴影，阴影绘制会跳过所有带动画的模型（野外约四成的阴影绘制）。立即生效。"),
+                tr("The moving ones: the player, allies and Aragami. Off, only the scenery casts shadows, and the shadow "
+                        + "passes skip every animated model (about 4 in 10 of their draws). Applies at once.",
+                        "会动的阴影：玩家、同伴和荒神。关闭后只有场景投射阴影，阴影绘制会跳过所有带动画的模型（约四成的阴影绘制）。立即生效。"),
                 "sin_sombras_dinamicas", true);
         exclusive(tr("Shadow quality", "阴影质量"),
-                tr("The size of the shadow map (2048x6144 in the field, 1024x3072 in battle), as a share of the game's own. "
+                tr("The size of the shadow maps (three of 1024x1024), as a share of the game's own. "
                         + "Lower: softer shadow edges and fewer pixels to fill; the number of objects drawn stays (see Shadow distance). "
                         + "Takes effect on the next start.",
-                        "阴影贴图的尺寸（野外 2048×6144，战斗 1024×3072），相对于游戏原始尺寸。降低后阴影边缘更柔和，阴影绘制的 GPU 负载更低。下次启动生效。"),
+                        "阴影贴图的尺寸（三张 1024×1024），相对于游戏原始尺寸。降低后阴影边缘更柔和，阴影绘制的 GPU 负载更低。下次启动生效。"),
                 new String[] {tr("Default (100 %)", "默认（100%）"), tr("Medium (75 %)", "中（75%）"), tr("Low (50 %)", "低（50%）"),
                         tr("Lowest (25 %)", "最低（25%）")},
                 new String[] {null, "sombras_media", "sombras_baja", "sombras_minima"});
         exclusive(tr("Shadow distance", "阴影距离"),
                 tr("How far from the camera things cast shadows. The game splits its shadows into three bands by distance; "
-                        + "most of their cost is the number of objects drawn into them (about 1 900 a frame in the field, more "
-                        + "than the scene itself), and the middle and far bands hold most of those. Shorter: past the kept bands "
+                        + "most of their cost is the number of objects drawn into them, and the middle and far bands hold most "
+                        + "of those. Shorter: past the kept bands "
                         + "nothing is shadowed. Far more savings than Shadow quality, which only shrinks the picture. Applies "
-                        + "at once.", "物体投射阴影的距离。游戏按距离把阴影分成三段；阴影的主要开销是绘入其中的物体数量（野外每帧约 1900 次，比场景本身还多），而中段和远段占了大部分。缩短后，超出保留段落的地方没有阴影。比阴影质量（只缩小阴影图）节省得多。立即生效。"),
+                        + "at once.", "物体投射阴影的距离。游戏按距离把阴影分成三段；阴影的主要开销是绘入其中的物体数量，而中段和远段占了大部分。缩短后，超出保留段落的地方没有阴影。比阴影质量（只缩小阴影图）节省得多。立即生效。"),
                 new String[] {tr("Full (3 bands)", "完整（三段）"), tr("Medium (2 bands)", "中（两段）"), tr("Short (nearest only)", "短（仅最近）")},
                 new String[] {null, "sombras_dos_cascadas", "sombras_una_cascada"});
         flag(tr("Far shadows at half rate", "远处阴影半速更新"),
-                tr("The far band of shadows (about a third of the shadow work in the field) is redrawn every other frame "
+                tr("The far band of shadows (more than half of the shadow work) is redrawn every other frame "
                         + "and kept in between. Near shadows stay every frame. Far shadows can lag a frame behind a quick "
                         + "camera turn. Only with Shadow distance at Full. Applies at once.",
-                        "远段阴影（野外约三分之一的阴影开销）隔帧重绘，中间沿用上一帧。近处阴影仍每帧更新。快速转动镜头时远处阴影可能滞后一帧。仅在阴影距离为完整时有效。立即生效。"),
+                        "远段阴影（超过一半的阴影开销）隔帧重绘，中间沿用上一帧。近处阴影仍每帧更新。快速转动镜头时远处阴影可能滞后一帧。仅在阴影距离为完整时有效。立即生效。"),
                 "sombras_lejanas_alternas", false);
 
         header(tr("Picture", "图像"));
