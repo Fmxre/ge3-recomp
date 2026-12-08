@@ -413,15 +413,7 @@ final class SettingsMenu {
                 });
 
         header(tr("Resolution", "分辨率"));
-        exclusive(tr("3D resolution", "3D 分辨率"),
-                tr("The size the game draws its 3D scene at, inside its 1920x1080 picture (the menus and the HUD stay "
-                        + "sharp). The game's own is 1600x900. Lower: blurrier, much less GPU work. 1440p is more than the "
-                        + "screen: sharper edges, a lot more GPU work and memory (strong phones). Restart the game after "
-                        + "changing it.",
-                        "游戏绘制 3D 场景的尺寸（在 1920×1080 画面内；菜单和 HUD 保持清晰）。游戏默认 1600×900。调低更模糊，但 GPU 负载大幅降低。1440p 高于屏幕分辨率：边缘更锐利，GPU 与内存负担大很多（适合高端手机）。更改后请重启游戏。"),
-                new String[] {tr("Game's own (1600x900)", "游戏默认（1600×900）"), "540p (960x540)", "720p (1280x720)",
-                        "810p (1440x810)", "1080p (1920x1080)", "1440p (2560x1440)"},
-                new String[] {null, "ge3_res_540", "ge3_res_720", "ge3_res_810", "ge3_res_1080", "ge3_res_1440"});
+        resolutionRow();
         flag(tr("Docked mode", "底座模式"),
                 tr("The game thinks it's on the dock: its TV picture (1080p output, about twice the pixels of handheld) and "
                         + "your controls as player 1's Pro Controller. Much more work for the GPU: for strong phones. Takes "
@@ -429,24 +421,17 @@ final class SettingsMenu {
                 TV_MODE, false);
 
         header(tr("Screen", "屏幕"));
-        exclusive(tr("Aspect ratio", "宽高比"),
-                tr("The shape of the picture on your screen. 16:9 is the game's own, with black bars at the sides on a "
-                        + "long phone. The others make the game render at that shape, so 21:9 or Stretch on a long phone "
-                        + "shows more of the world at the sides, never stretched. The game sets its screen size as it starts: "
-                        + "restart the game after changing this. HUD shape below says how the interface fits the wider picture.",
-                        "画面在屏幕上的比例。默认 16:9，长屏两侧留黑。其他选项让游戏按该比例渲染，21:9 或铺满屏幕可在两侧看到更多场景，不会拉伸。"
-                                + "游戏在启动时确定画面尺寸：更改后请重启游戏。下方的 HUD 形状决定界面如何适配更宽的画面。"),
+        exclusiveRestart(tr("Aspect ratio (experimental)", "宽高比（实验）"),
+                tr("The shape the game draws its picture at. 16:9 is the game's own, with black bars at the sides on a long "
+                        + "phone. 21:9 or Stretch makes the picture as wide as the phone: 1920 wide with fewer lines (21:9: "
+                        + "1920x824), so more of the world shows at the sides if the game widens its camera with it. How the "
+                        + "HUD fits is the game's own: if it looks wrong, set 16:9 back and send the report. The game restarts "
+                        + "to apply it (asked first).",
+                        "游戏绘制画面的比例。默认 16:9，长屏两侧留黑。21:9 或铺满屏幕时画面与手机同宽：宽 1920、行数减少（21:9 为 1920×824），若游戏随之加宽镜头，两侧可看到更多场景。"
+                                + "HUD 如何适配由游戏自己决定：若显示异常，请改回 16:9 并发送报告。需要重启游戏生效（会先询问）。"),
                 new String[] {tr("Default (16:9)", "默认（16:9）"), tr("Force 4:3", "强制 4:3"), tr("Force 21:9", "强制 21:9"),
                         tr("Force 16:10", "强制 16:10"), tr("Stretch to screen", "铺满屏幕")},
                 new String[] {null, "aspect_4_3", "aspect_21_9", "aspect_16_10", "aspect_stretch"});
-        exclusive(tr("HUD shape", "HUD 形状"),
-                tr("How the HUD and menus fill an aspect ratio other than 16:9; the 3D world is wider either way. Original: "
-                        + "each part keeps its shape and goes to its own side of the screen (the minimap and quest list to "
-                        + "the right edge, the middle ones to the middle), as in the MH Rise port. Stretched: they're "
-                        + "stretched out to the edges. Applies at once.",
-                        "使用 16:9 以外的比例时 HUD 与菜单如何铺开；两种方式下 3D 场景都会变宽。原始比例：各部分保持原有形状并贴靠各自的一侧（小地图与任务列表贴右侧，中间的居中），与 MH Rise 移植版相同。"
-                                + "拉伸：拉伸至屏幕边缘。立即生效。"),
-                new String[] {tr("Original", "原始比例"), tr("Stretched", "拉伸")}, new String[] {null, "hud_stretch"});
         appToggle(tr("Expand into the cutout", "使用摄像头挖孔区域"),
                 tr("Use the strip beside the camera cutout too. Off: Android keeps the picture clear of it. Takes effect on "
                         + "the next start.", "允许游戏延伸到摄像头挖孔旁的区域。关闭时 Android 会避开该区域。下次启动生效。"),
@@ -2419,7 +2404,7 @@ final class SettingsMenu {
         "60fps", "fps_20", "fps_25", "fps_40", "fps_45", "sin_fsr", "af_4x", "sin_af", "no_hud_frametime", "no_hud_cpu",
         "no_hud_gpu", "no_hud_ram", "no_hud_heat", "no_hud_shaders", "lsfg", "lsfg_flujo_50", "lsfg_flujo_100", "lsfg_media",
         "lsfg_guarda", "sin_sombras", "sin_sombras_dinamicas", "sombras_media", "sombras_baja", "texturas_media", "texturas_baja", "resolution_240", "resolution_360", "resolution_432", "resolution_480",
-        "resolution_576", "resolution_648", "resolution_720", "ge3_res_540", "ge3_res_720", "ge3_res_810", "ge3_res_1080", "ge3_res_1440", "dynres_standard", "dynres_wide", "sin_precalentado", "sin_pipelines_async", "pipeline_threads_1", "pipeline_threads_2",
+        "resolution_576", "resolution_648", "resolution_720", "ge3_res_240", "ge3_res_360", "ge3_res_480", "ge3_res_540", "ge3_res_720", "ge3_res_810", "ge3_res_1080", "ge3_res_1440", "dynres_standard", "dynres_wide", "sin_precalentado", "sin_pipelines_async", "pipeline_threads_1", "pipeline_threads_2",
         "pipeline_threads_3", "pipeline_threads_6", "async_present", "gpu_unswizzle", "no_shader_record", "no_shader_warmup",
         "migas", "capture_button", "capture_button_on", "fg_builtin", "fg_target_60", "fg_target_90", "fg_target_120", "lod_25", "lod_50", "lod_75", "lod_150", "lod_200", "sombras_minima", "sombras_dos_cascadas", "sombras_una_cascada", "sombras_lejanas_alternas", "no_quad_derivatives", "no_return_mali", "sin_area", "sin_store_ops", "sin_clear_diferido", "sin_shuffle_qualcomm", "sin_return_qualcomm", "sin_spirv_opt", "sin_entradas_enteras", "short_subgroups", "no_robust", "perf_stats", "sin_prepase", "mali_subgroups", "robusto", "aspect_4_3", "aspect_21_9", "aspect_16_10", "aspect_stretch", "hud_stretch", "hud_spread", "no_bc_astc", "bc_on_cpu", "sync_astc", "astc_cache_in_data_folder", "barreras_justas", "barrier_bits", "sin_aplazar_graficos", "no_adpf", "low_memory", "memory_saver", "memory_saver_balanced", "memory_saver_strong", "shader_warmup_fast", "sin_bindless_arrays",
         "sin_afinidad", "video_hw", "registro", "botones_xbox",
@@ -2464,6 +2449,70 @@ final class SettingsMenu {
     }
 
     // A choice where each option (but the first, the default) is its own switch
+    // Display → 3D resolution (runtime: loader/ge3_display.cpp, nnsdk/game_speed.cpp). Up to the size the scene's targets
+    // were made at (1600x900, the game's own) it changes at once; 1080p and 1440p make bigger targets, so the game
+    // restarts for them (asked), and so does going back to the game's own from one of them.
+    private static final String[] RES_FILES = {null, "ge3_res_240", "ge3_res_360", "ge3_res_480", "ge3_res_540",
+            "ge3_res_720", "ge3_res_810", "ge3_res_1080", "ge3_res_1440"};
+    private static String startedTargets;  // the big targets this run of the game started with (null: the game's own)
+    private static boolean startedKnown;
+
+    private void resolutionRow() {
+        if (!startedKnown) {  // (the first time the menu opens in this run: as the game started)
+            startedTargets = has("ge3_res_1440") ? "ge3_res_1440" : has("ge3_res_1080") ? "ge3_res_1080" : null;
+            startedKnown = true;
+        }
+        choice(tr("3D resolution", "3D 分辨率"),
+                tr("The size the game draws its 3D scene at, inside its 1920x1080 picture (the menus and the HUD stay "
+                        + "sharp). The game's own is 1600x900. Lower: blurrier, much less GPU work; those change at once. "
+                        + "1080p and 1440p (more than the screen: sharper, a lot more GPU work and memory) need the game "
+                        + "to restart (asked first).",
+                        "游戏绘制 3D 场景的尺寸（在 1920×1080 画面内；菜单和 HUD 保持清晰）。游戏默认 1600×900。调低更模糊，但 GPU 负载大幅降低，立即生效。1080p 与 1440p（高于屏幕分辨率：更锐利，GPU 与内存负担大很多）需要重启游戏（会先询问）。"),
+                new String[] {tr("Game's own (1600x900)", "游戏默认（1600×900）"), "240p (427x240)", "360p (640x360)",
+                        "480p (853x480)", "540p (960x540)", "720p (1280x720)", "810p (1440x810)", "1080p (1920x1080)",
+                        "1440p (2560x1440)"},
+                () -> {
+                    for (int i = RES_FILES.length - 1; i > 0; i--)
+                        if (has(RES_FILES[i])) return i;
+                    return 0;
+                }, v -> {
+                    for (int i = 1; i < RES_FILES.length; i++) put(RES_FILES[i], i == v);
+                    String file = RES_FILES[v];
+                    boolean big = "ge3_res_1080".equals(file) || "ge3_res_1440".equals(file);
+                    boolean restart = big ? !file.equals(startedTargets) : v == 0 && startedTargets != null;
+                    if (restart) askRestart();
+                });
+    }
+
+    private void askRestart() {
+        new android.app.AlertDialog.Builder(activity)
+                .setTitle(tr("Restart the game?", "重启游戏？"))
+                .setMessage(tr("This applies when the game starts. Restart now? (Unsaved progress is lost.)",
+                        "此设置在游戏启动时生效。现在重启吗？（未保存的进度会丢失。）"))
+                .setPositiveButton(tr("Restart", "重启"), (d, w) -> {
+                    dialog.dismiss();
+                    activity.restartGame();
+                })
+                .setNegativeButton(tr("Later", "稍后"), null)
+                .show();
+    }
+
+    // As exclusive, for a setting the game takes as it starts: after a change, asks to restart it now
+    private void exclusiveRestart(String title, String help, String[] options, String[] files) {
+        choice(title, help, options, () -> {
+            for (int i = files.length - 1; i > 0; i--)
+                if (has(files[i])) return i;
+            return 0;
+        }, v -> {
+            boolean changed = false;
+            for (int i = 1; i < files.length; i++) {
+                changed |= has(files[i]) != (i == v);
+                put(files[i], i == v);
+            }
+            if (changed) askRestart();
+        });
+    }
+
     private void exclusive(String title, String help, String[] options, String[] files) {
         choice(title, help, options, () -> {
             for (int i = files.length - 1; i > 0; i--)
