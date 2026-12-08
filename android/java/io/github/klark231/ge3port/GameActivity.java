@@ -711,45 +711,18 @@ public final class GameActivity extends NativeActivity implements TouchPad.Host 
                         "application/octet-stream"}), SAVE_ZIP);
     }
 
-    // steam: each slot encrypted for the Steam ID in ge3.ini, asked for the first time (and kept)
-    void exportSave(boolean steam) {
+    void exportSave() {
         File data = SettingsMenu.gameFolder(this);
         if (data == null) return;
-        long id = steam ? SteamSave.parseSteamId(String.valueOf(new Ini(data).get(SaveFiles.STEAM_ID))) : 0;
-        if (steam && id == 0) {
-            askSteamId(data, "");
-            return;
-        }
-        Toast.makeText(this, steam ? "Encrypting for Steam…" : "Packing…", Toast.LENGTH_SHORT).show();
-        final long steamId = id;
+        Toast.makeText(this, "Packing…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             try {
-                SaveFiles.Zip z = steam ? SaveFiles.exportSteam(data, steamId) : SaveFiles.exportSwitch(data);
+                SaveFiles.Zip z = SaveFiles.exportSwitch(data);
                 runOnUiThread(() -> saveZip(z));
             } catch (java.io.IOException | RuntimeException e) {
                 saveDone("Couldn't export it: " + e.getMessage());
             }
         }, "SaveExport").start();
-    }
-
-    void askSteamId(File data, String error) {
-        Ini ini = new Ini(data);
-        String now = ini.get(SaveFiles.STEAM_ID);
-        new TextPrompt(this).show("Steam ID to encrypt for", "17 digits, starting with 7656", now != null ? now : "", error, 0, 24,
-                false, false, text -> {
-                    if (text == null) {
-                        saveDone(null);
-                        return;
-                    }
-                    long id = SteamSave.parseSteamId(text);
-                    if (id == 0) {
-                        askSteamId(data, "That isn't a Steam ID. It's the 17-digit number on your Steam profile's page "
-                                + "(steamid.io finds it from the profile's link).");
-                        return;
-                    }
-                    ini.set(SaveFiles.STEAM_ID, Long.toString(id));
-                    exportSave(true);
-                });
     }
 
     private void saveZip(SaveFiles.Zip z) {

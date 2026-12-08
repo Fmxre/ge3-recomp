@@ -26,13 +26,12 @@ import java.util.zip.ZipOutputStream;
 
 // Settings → Saves (as the MH Rise port's): the game's save folder (<data>/save, runtime/src/nnsdk/fs.cpp), exported as a
 // zip, replaced by one from a zip or a folder (backed up first), and backups restored. The port keeps the Switch's files
-// (mhr_sys.sav, which says which slots are in use, and one .sav per slot), so a save from the Switch (JKSV, Checkpoint),
-// Eden or Yuzu goes in as it is. A Steam slot (SteamSave) is found by its size, decrypted with whichever of the 755 keys
-// opens it (no Steam ID needed) and converted; the port's own mhr_sys.sav stays, so a slot shows in the game once it has
-// been saved on in the port. Exporting for Steam encrypts each slot for the Steam ID the player gives (kept in ge3.ini).
+// as they are, so a save from the Switch (JKSV, Checkpoint), Eden or Yuzu goes in as it is. GOD EATER 3's save is folders:
+// SYSTEMDATA/systemdata.bin and SAVEDATA<nn>/savedata<nn>.bin + param<nn>.sfo per slot, so files keep their path from
+// the folder that holds those (a zip may wrap them in a folder or two of its own). (No Steam conversion: the PC
+// version's save format isn't known here yet.)
 final class SaveFiles {
     private static final int KEEP_BACKUPS = 10;
-    static final String STEAM_ID = "steam_id";  // (ge3.ini)
 
     private SaveFiles() {}
 
@@ -58,15 +57,31 @@ final class SaveFiles {
 
     // ---- reading what was picked ----------------------------------------------------------------------------------------
 
-    // The files of a save: by name (the last part of the path; a zip or folder with the save one or two levels down is fine)
+    // The files of a save, by their path in it: from SYSTEMDATA/ or SAVEDATA<nn>/ on (whatever folders wrap them), else
+    // just the name. Every file, as the Switch's save folder holds them, but for hidden ones, notes and the runtime's own.
     static final class Incoming {
         final Map<String, byte[]> files = new LinkedHashMap<>();
 
         void offer(String path, byte[] bytes) {
             String name = path.substring(path.lastIndexOf('/') + 1);
-            if (!name.toLowerCase(Locale.ROOT).endsWith(".sav")) return;
-            files.put(name, bytes);
+            if (!wanted(name)) return;
+            files.put(savePath(path), bytes);
         }
+    }
+
+    private static final java.util.regex.Pattern SAVE_FOLDER =
+            java.util.regex.Pattern.compile("(?i)(^|/)((SYSTEMDATA|SAVEDATA\\d+)/[^/]+)$");
+
+    static String savePath(String path) {
+        java.util.regex.Matcher m = SAVE_FOLDER.matcher(path);
+        if (m.find()) return m.group(2);
+        return path.substring(path.lastIndexOf('/') + 1);
+    }
+
+    static boolean wanted(String name) {
+        String low = name.toLowerCase(Locale.ROOT);
+        return !name.isEmpty() && !name.startsWith(".") && !low.endsWith(".tmp") && !low.endsWith(".txt")
+                && !low.endsWith(".md") && !low.endsWith(".url") && !low.equals("desktop.ini") && !low.equals("thumbs.db");
     }
 
     static Incoming readZip(ContentResolver cr, Uri uri) throws IOException {
@@ -78,18 +93,22 @@ final class SaveFiles {
                     if (!e.isDirectory()) in.offer(e.getName().replace('\\', '/'), readAll(z));
             }
         }
-        if (in.files.isEmpty()) throw new IOException("no .sav files in it");
+        if (in.files.isEmpty()) throw new IOException("no save files in it");
         return in;
     }
 
     static Incoming readFolder(ContentResolver cr, Uri tree) throws IOException {
         Incoming in = new Incoming();
         walk(cr, tree, DocumentsContract.getTreeDocumentId(tree), 0, in);
-        if (in.files.isEmpty()) throw new IOException("no .sav files in that folder");
+        if (in.files.isEmpty()) throw new IOException("no save files in that folder");
         return in;
     }
 
     private static void walk(ContentResolver cr, Uri tree, String doc, int depth, Incoming in) throws IOException {
+        walk(cr, tree, doc, depth, "", in);
+    }
+
+    private static void walk(ContentResolver cr, Uri tree, String doc, int depth, String rel, Incoming in) throws IOException {
         Uri kids = DocumentsContract.buildChildDocumentsUriUsingTree(tree, doc);
         List<String[]> found = new ArrayList<>();
         try (Cursor c = cr.query(kids, new String[] {DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -100,10 +119,10 @@ final class SaveFiles {
         }
         for (String[] k : found) {
             if (DocumentsContract.Document.MIME_TYPE_DIR.equals(k[2])) {
-                if (depth < 4) walk(cr, tree, k[0], depth + 1, in);
-            } else if (k[1] != null && k[1].toLowerCase(Locale.ROOT).endsWith(".sav")) {
+                if (depth < 4) walk(cr, tree, k[0], depth + 1, rel + k[1] + "/", in);
+            } else if (k[1] != null && wanted(k[1])) {
                 try (InputStream s = cr.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, k[0]))) {
-                    if (s != null) in.offer(k[1], readAll(s));
+                    if (s != null) in.offer(rel + k[1], readAll(s));
                 }
             }
         }
@@ -111,47 +130,20 @@ final class SaveFiles {
 
     // ---- import ---------------------------------------------------------------------------------------------------------
 
-    // The picked save in place of this one (backed up first). Steam slots are decrypted and converted on the way.
+    // The picked save in place of this one (backed up first): every file as it is
     static String install(File data, Incoming in) throws IOException {
-        Map<String, byte[]> out = new LinkedHashMap<>();
-        int steam = 0, nsw = 0;
-        boolean fromSteam = false;
-        for (Map.Entry<String, byte[]> f : in.files.entrySet()) {
-            byte[] b = f.getValue();
-            if (b.length == SteamSave.PC_SIZE) {
-                out.put(f.getKey(), SteamSave.toSwitch(SteamSave.decrypt(b)));
-                steam++;
-                fromSteam = true;
-            } else if (b.length == SteamSave.SWITCH_SIZE) {
-                out.put(f.getKey(), b);
-                nsw++;
-            }
-        }
-        if (!fromSteam) {  // a Switch save (or Eden's, Yuzu's, another port's): every file as it is
-            out.clear();
-            out.putAll(in.files);
-            nsw = in.files.size() - (in.files.containsKey("mhr_sys.sav") ? 1 : 0);
-        }
-        if (out.isEmpty()) throw new IOException("no God Eater 3 save in it");
-        // mhr_sys.sav (which slots are in use): a Switch one comes along; with a Steam save, the port's own stays
-        File here = new File(saveDir(data), "mhr_sys.sav");
-        boolean keptSys = false;
-        if (fromSteam) {
-            out.remove("mhr_sys.sav");
-            keptSys = here.isFile();
-        }
+        if (in.files.isEmpty()) throw new IOException("no God Eater 3 save in it");
         String before = backup(data);
         File dir = saveDir(data);
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("can't write " + dir);
-        for (Map.Entry<String, byte[]> f : out.entrySet()) writeFile(new File(dir, f.getKey()), f.getValue());
+        for (Map.Entry<String, byte[]> f : in.files.entrySet()) {
+            File to = new File(dir, f.getKey());
+            File parent = to.getParentFile();
+            if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("can't write " + parent);
+            writeFile(to, f.getValue());
+        }
         clearPending(data);
-        StringBuilder m = new StringBuilder();
-        m.append(steam > 0 ? steam + " Steam slot(s) decrypted and converted" : nsw + " slot(s) imported");
-        if (steam > 0 && nsw > 0) m.append(", ").append(nsw).append(" Switch slot(s)");
-        m.append('.');
-        if (fromSteam)
-            m.append(keptSys ? " This save's slot list was kept: a converted slot shows if it has been saved on here."
-                             : " There was no save here yet: save once on each slot in the game, then import again.");
+        StringBuilder m = new StringBuilder().append(in.files.size()).append(" save file(s) imported.");
         if (before != null) m.append(" The save before is backed up as ").append(before).append('.');
         return m.toString();
     }
@@ -164,25 +156,28 @@ final class SaveFiles {
                 "Save exported (" + files.size() + " files): for the Switch (JKSV, Checkpoint), Eden or Yuzu as it is.");
     }
 
-    // Each slot encrypted for the Steam account; mhr_sys.sav isn't converted (the Steam game keeps its own)
-    static Zip exportSteam(File data, long steamId64) throws IOException {
-        Map<String, byte[]> files = current(data), out = new LinkedHashMap<>();
-        for (Map.Entry<String, byte[]> f : files.entrySet())
-            if (f.getValue().length == SteamSave.SWITCH_SIZE) out.put(f.getKey(), SteamSave.fromSwitch(f.getValue(), steamId64));
-        if (out.isEmpty()) throw new IOException("no save slot here yet");
-        return new Zip("ge3-steam-save " + stamp() + ".zip", zip(out, "remote/"),
-                out.size() + " slot(s) encrypted for Steam ID " + steamId64 + ". Put them in Steam's userdata\\<id>\\1277400\\remote "
-                        + "(close the game and turn off Steam Cloud for it first); keep that folder's own mhr_sys.sav, and "
-                        + "save once on each slot there first.");
+    private static Map<String, byte[]> current(File data) throws IOException {
+        Map<String, byte[]> out = new LinkedHashMap<>();
+        for (Map.Entry<String, File> f : tree(saveDir(data)).entrySet())
+            out.put(f.getKey(), Files.readAllBytes(f.getValue().toPath()));
+        if (out.isEmpty()) throw new IOException("no save here yet");
+        return out;
     }
 
-    private static Map<String, byte[]> current(File data) throws IOException {
-        File[] files = saveDir(data).listFiles(File::isFile);
-        if (files == null || files.length == 0) throw new IOException("no save here yet");
-        Map<String, byte[]> out = new LinkedHashMap<>();
-        Arrays.sort(files);
-        for (File f : files) if (!f.getName().endsWith(".tmp")) out.put(f.getName(), Files.readAllBytes(f.toPath()));
+    // Every file under a folder by its path in it ('/'), sorted, without the runtime's .tmp files
+    static Map<String, File> tree(File dir) {
+        Map<String, File> out = new java.util.TreeMap<>();
+        tree(dir, "", out);
         return out;
+    }
+
+    private static void tree(File dir, String rel, Map<String, File> out) {
+        File[] kids = dir.listFiles();
+        if (kids == null) return;
+        for (File k : kids) {
+            if (k.isDirectory()) tree(k, rel + k.getName() + "/", out);
+            else if (k.isFile() && !k.getName().endsWith(".tmp")) out.put(rel + k.getName(), k);
+        }
     }
 
     // ---- backups --------------------------------------------------------------------------------------------------------
@@ -198,25 +193,33 @@ final class SaveFiles {
 
     // The save as it is now into a folder of its own; null if there's none. Only the last few are kept.
     static String backup(File data) throws IOException {
-        File[] files = saveDir(data).listFiles(File::isFile);
-        if (files == null || files.length == 0) return null;
+        Map<String, File> files = tree(saveDir(data));
+        if (files.isEmpty()) return null;
         String name = stamp();
         File dir = new File(backupsDir(data), name);
         for (int i = 2; dir.exists(); i++) dir = new File(backupsDir(data), name + " (" + i + ")");
         if (!dir.mkdirs()) throw new IOException("can't write " + dir);
-        for (File f : files) Files.copy(f.toPath(), new File(dir, f.getName()).toPath());
+        for (Map.Entry<String, File> f : files.entrySet()) {
+            File to = new File(dir, f.getKey());
+            Files.createDirectories(to.getParentFile().toPath());
+            Files.copy(f.getValue().toPath(), to.toPath());
+        }
         List<File> all = backups(data);
         for (int i = KEEP_BACKUPS; i < all.size(); i++) Drivers.deleteTree(all.get(i));
         return dir.getName();
     }
 
     static String restore(File data, File backup) throws IOException {
-        File[] files = backup.listFiles(File::isFile);
-        if (files == null || files.length == 0) throw new IOException("that backup is empty");
+        Map<String, File> files = tree(backup);
+        if (files.isEmpty()) throw new IOException("that backup is empty");
         String before = backup(data);
         File dir = saveDir(data);
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("can't write " + dir);
-        for (File f : files) writeFile(new File(dir, f.getName()), Files.readAllBytes(f.toPath()));
+        for (Map.Entry<String, File> f : files.entrySet()) {
+            File to = new File(dir, f.getKey());
+            Files.createDirectories(to.getParentFile().toPath());
+            writeFile(to, Files.readAllBytes(f.getValue().toPath()));
+        }
         clearPending(data);
         return "Save from " + backup.getName() + " restored." + (before != null ? " The one before is backed up as " + before + "." : "");
     }
@@ -229,13 +232,13 @@ final class SaveFiles {
 
     // What the menu says about the save that's here
     static String describe(File data, boolean chinese) {
-        File[] files = saveDir(data).listFiles(File::isFile);
-        if (files == null || files.length == 0) return chinese ? "还没有存档。" : "No save here yet.";
+        Map<String, File> files = tree(saveDir(data));
+        if (files.isEmpty()) return chinese ? "还没有存档。" : "No save here yet.";
         long newest = 0;
         int slots = 0;
-        for (File f : files) {
-            newest = Math.max(newest, f.lastModified());
-            if (f.length() == SteamSave.SWITCH_SIZE) slots++;
+        for (Map.Entry<String, File> f : files.entrySet()) {
+            newest = Math.max(newest, f.getValue().lastModified());
+            if (f.getKey().matches("(?i)SAVEDATA\\d+/savedata\\d+\\.bin")) slots++;
         }
         String date = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).format(new Date(newest));
         return chinese ? "共有 " + slots + " 个存档栏位，上次写入于 " + date + "。"

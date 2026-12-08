@@ -317,7 +317,7 @@ final class SettingsMenu {
                 }), false);
     }
 
-    // ---- Saves (SaveFiles, SteamSave; as the MH Rise port's) --------------------------------------------------------------
+    // ---- Saves (SaveFiles; as the MH Rise port's) -------------------------------------------------------------------------
 
     static String saveMessage;  // what the last export or failed import said (the menu comes back with it)
 
@@ -335,30 +335,15 @@ final class SettingsMenu {
                 + "the Switch (JKSV or Checkpoint), Eden and Yuzu as it is.", "本移植版使用 Switch 存档格式，导出的存档可直接用于 Switch（JKSV 或 Checkpoint）、Eden 和 Yuzu。"));
         action(tr("Export (Switch, Eden)", "导出（Switch、Eden）"), tr("Saves a zip of the save folder.", "将存档目录打包为 ZIP。"), () -> {
             dialog.dismiss();
-            activity.exportSave(false);
-        });
-        action(tr("Export for Steam", "导出至 Steam"), tr("Converts each slot to the PC version's and encrypts it for your Steam ID "
-                + "(asked the first time, then kept), in a zip to put in Steam's userdata\\<id>\\1277400\\remote. Close the "
-                + "game and turn off Steam Cloud for it first, keep that folder's own mhr_sys.sav, and save once on each slot "
-                + "there first so the game lists it.", "将每个栏位转换为 PC 版格式并按你的 Steam ID 加密（首次询问后保存），放入 Steam 的 userdata\\<id>\\1277400\\remote。请先关闭游戏和 Steam 云同步，保留该目录自己的 mhr_sys.sav，并先在 PC 版对应栏位存档一次。"), () -> {
-            dialog.dismiss();
-            activity.exportSave(true);
-        });
-        String id = new Ini(folder).get(SaveFiles.STEAM_ID);
-        action(tr("Steam ID", "Steam ID"), (id != null ? tr("Now: ", "当前：") + id + ". " : "")
-                + tr("The account an exported Steam save is encrypted for.", "导出的 Steam 存档将为该账户加密。"), () -> {
-            dialog.dismiss();
-            activity.askSteamId(folder, "");
+            activity.exportSave();
         });
 
         header(tr("Import", "导入"));
-        note(tr("Takes the place of this save; the one here is backed up first. A Steam save is decrypted and converted on its "
-                + "own (no Steam ID needed); this save's slot list stays, so a converted slot shows if it has been saved on here "
-                + "once. The game closes right after, so it can't write the old save back.",
-                "先备份当前存档再替换。Steam 存档会自动解密并转换（无需 Steam ID）；保留当前存档的栏位列表，因此转换的栏位需在本机存过一次才会显示。导入完成后游戏会关闭，避免旧存档被写回。"));
+        note(tr("Takes the place of this save; the one here is backed up first. The game closes right after, so it can't write "
+                + "the old save back.", "先备份当前存档再替换。导入完成后游戏会关闭，避免旧存档被写回。"));
         String[] from = {tr("From a .zip", "从 ZIP 文件"), tr("From a folder", "从文件夹")};
-        action(tr("Import a save", "导入存档"), tr("A zip or a folder with the .sav files: from the Switch, Eden, Yuzu, another copy of "
-                + "the port, or Steam (its remote folder).", "选择含 .sav 文件的 ZIP 或目录：Switch、Eden、Yuzu、其他移植版或 Steam（remote 目录）。"),
+        action(tr("Import a save", "导入存档"), tr("A zip or a folder with the save files: from the Switch (JKSV, Checkpoint), Eden, Yuzu or "
+                + "another copy of the port.", "选择含存档文件的 ZIP 或目录：Switch（JKSV、Checkpoint）、Eden、Yuzu 或其他移植版。"),
                 () -> dropDown(tr("Import a save", "导入存档"), from, -1, i -> {
                     dialog.dismiss();
                     activity.pickSave(i == 1);
