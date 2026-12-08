@@ -36,7 +36,14 @@ nvn::TextureLayout layout_of(const TextureDesc& d) {
     // Un cubemap tiene 6 caras aunque el juego deje depth en 1 (NieR lo hace); un array de cubos, depth
     // caras (múltiplo de 6). Con 1 sola capa, GetStorageSize salía de una cara y los datos de las otras
     // 5 se escribían sobre lo que hubiera detrás (el mar del prólogo salía magenta: ASTC inválido).
-    uint32_t layers = d.target == nvn::kTargetCube ? 6 : array || cube ? std::max(d.depth, 1) : 1;
+    // A 1D array's layers are its height (as in GL: SetSize2D(width, layers)); GOD EATER 3's effect curves are 1D arrays of
+    // 2500x3, 1000x3, 140x3 RGBA16F written a layer at a time (CopyBufferToTexture with y = the layer). With depth as
+    // the layers they had one: layers 1 and 2 never reached the GPU, and what the shaders read there was whatever the
+    // image's memory held (zeros on Adreno, old data on Mali: glowing specks over the floors).
+    uint32_t layers = d.target == nvn::kTargetCube                ? 6
+                      : d.target == nvn::kTarget1DArray           ? std::max(d.depth > 1 ? d.depth : d.height, 1)
+                      : array || cube                             ? std::max(d.depth, 1)
+                                                                  : 1;
     uint32_t depth = is_3d ? std::max(d.depth, 1) : 1;
     uint32_t height = d.target == nvn::kTarget1D || d.target == nvn::kTarget1DArray ? 1 : d.height;
     uint32_t samples = std::max(d.samples, 1);

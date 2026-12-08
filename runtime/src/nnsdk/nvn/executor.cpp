@@ -6883,10 +6883,13 @@ bool Executor::ensure_image(Texture& t, VkCommandBuffer cmd) {
             NVN_LOG("shadow %s %dx%d at %ux%u (Settings → Graphics → Shadow quality)\n", t.shadow_layers ? "cascades" : "atlas",
                     t.desc.width, t.desc.height, scaled(t.desc.width, t.scale), scaled(t.desc.height, t.scale));
     }
+    // (1D and 1D array: one row; a 1D array's layers are its height, as in layout_of in texture.cpp)
+    const bool one_d = target == kTarget1D || target == kTarget1DArray;
     ii.extent = {scaled(t.desc.width, t.scale),
-                 scaled(t.desc.height, t.scale),
+                 one_d ? 1u : scaled(t.desc.height, t.scale),
                  target == kTarget3D ? static_cast<uint32_t>(std::max(t.desc.depth, 1)) : 1};
-    t.layers = target == kTarget1DArray || target == kTarget2DArray || target == kTarget2DMultisampleArray || cube
+    t.layers = target == kTarget1DArray ? std::max(t.desc.depth > 1 ? t.desc.depth : t.desc.height, 1)
+               : target == kTarget2DArray || target == kTarget2DMultisampleArray || cube
                    ? std::max(t.desc.depth, cube ? 6 : 1)
                    : 1;
     ii.mipLevels = std::max(t.desc.levels, 1);
