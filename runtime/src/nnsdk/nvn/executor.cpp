@@ -1988,6 +1988,7 @@ private:
     // de luz de los translúcidos. Con una sola capa siempre, solo se pintaba el corte 0: el resto de la tabla quedaba a
     // blanco y la imagen final salía en blanco y negro. <datos>/sin_capas (al crear la vista): una capa, como antes.
     uint32_t attachment_layers(const Texture& t, const TextureViewDesc& v) const;
+    void clear_layers(const Texture& t, const TextureViewDesc& v, uint32_t* base, uint32_t* count) const;
     uint32_t fb_layers_ = 1;  // las del framebuffer del pase abierto (para los borrados dentro del pase)
     // t: la textura que se muestrea con él (si es de un formato de color sin filtrado lineal en este Adreno, el sampler NEAREST).
     VkSampler sampler(Sampler* s, const Texture* t = nullptr);
@@ -8261,6 +8262,23 @@ void Executor::ahead_end(bool run_done) {
     if (run_done) ahead.clear();
 }
 
+// The layers a clear through view v reaches in a 2D array (nvnTextureViewSetLayers: first and how many, 0 = all the rest;
+// as attachment_layers reads them, but with no framebuffer limit: a clear isn't drawn). Other targets: its one layer.
+void Executor::clear_layers(const Texture& t, const TextureViewDesc& v, uint32_t* base, uint32_t* count) const {
+    *base = (v.flags & kViewLayers) ? static_cast<uint32_t>(std::max<int>(v.base_layer, 0)) : 0u;
+    *count = 1;
+    const int target = (v.flags & kViewTarget) ? v.target : t.desc.target;
+    if (t.desc.target != kTarget2DArray || target != kTarget2DArray || NVN_FLAG("sin_capas")) return;
+    const uint32_t total = std::max<uint32_t>(t.layers, 1);
+    if (*base >= total) {
+        *base = 0;
+        return;
+    }
+    if (!(v.flags & kViewLayers)) *count = total;
+    else if (v.layers > 1) *count = std::min<uint32_t>(static_cast<uint32_t>(v.layers), total - *base);
+    else if (v.layers == 0 && *base == 0) *count = total;
+}
+
 uint32_t Executor::attachment_layers(const Texture& t, const TextureViewDesc& v) const {
     if (NVN_FLAG("sin_capas")) return 1;
     const int target = (v.flags & kViewTarget) ? v.target : t.desc.target;
@@ -10765,8 +10783,14 @@ void Executor::flush_clears(const Texture* only) {
             any = true;
         }
         const TextureViewDesc& v = p.view;
+        // Every layer the view covers, as NVN clears them: a 2D array cleared through a view of all its layers (God
+        // Eater 3's shadow cascades, one clear and then a pass per layer) had only layer 0 cleared, and the others,
+        // left at depth 0, failed every depth test: two of the three cascades stayed empty and the shadows came and
+        // went as the camera moved.
+        uint32_t base_layer = 0, layer_count = 1;
+        clear_layers(*p.texture, v, &base_layer, &layer_count);
         const VkImageSubresourceRange range{p.aspects, (v.flags & kViewLevels) ? static_cast<uint32_t>(v.base_level) : 0u, 1,
-                                            (v.flags & kViewLayers) ? static_cast<uint32_t>(v.base_layer) : 0u, 1};
+                                            base_layer, layer_count};
         note_gpu_work();
         if (p.aspects & VK_IMAGE_ASPECT_COLOR_BIT)
             vkCmdClearColorImage(cmd_, p.texture->image, VK_IMAGE_LAYOUT_GENERAL, &p.value.color, 1, &range);
@@ -10848,9 +10872,10 @@ void Executor::clear_depth_stencil(const cmd::ClearDepthStencil& c) {
     Texture* t = st_.rt.depth;
     if (!t) return;
     if (frame_ == trace_frame_)
-        NVN_LOG("F clear ds (%p) z %.3f s %d máscaras %d/0x%x | sc %s %d,%d %ux%u\n", static_cast<void*>(t), c.depth, c.stencil,
-                int(c.depth_mask), c.stencil_mask, st_.scissor_set ? "on" : "off", st_.scissor.offset.x, st_.scissor.offset.y,
-                st_.scissor.extent.width, st_.scissor.extent.height);
+        NVN_LOG("F clear ds (%p) z %.3f s %d máscaras %d/0x%x | sc %s %d,%d %ux%u | vista flags 0x%x capas %d+%d de %u\n",
+                static_cast<void*>(t), c.depth, c.stencil, int(c.depth_mask), c.stencil_mask, st_.scissor_set ? "on" : "off",
+                st_.scissor.offset.x, st_.scissor.offset.y, st_.scissor.extent.width, st_.scissor.extent.height,
+                st_.rt.depth_view.flags, st_.rt.depth_view.base_layer, st_.rt.depth_view.layers, t->layers);
     const bool deferrable = opt_.clear_diferido && (!in_render_pass_ || st_.rt_dirty);
     if (deferrable) {
         split_why_ = "borrado de otros targets";
