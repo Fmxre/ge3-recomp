@@ -608,14 +608,16 @@ void nvnCommandBufferSetDepthBounds(void*, nvn::Boolean enable, float, float) {
     static std::atomic<int> logged{0};
     if (enable) warn_raster_state(logged, "SetDepthBounds");
 }
-void nvnCommandBufferSetDepthClamp(void*, nvn::Boolean enable) {
-    static std::atomic<int> logged{0};
-    if (enable) warn_raster_state(logged, "SetDepthClamp");
+// Depth clamp: what's beyond the near or far plane is drawn at that depth instead of cut off. Shadow maps use it so the
+// casters between the light and the cascade's near plane still cast (without it their shadows come and go as the
+// cascade follows the camera). Goes as a RenderEnable with mode kDepthClamp (pipeline state, like the discard below).
+void nvnCommandBufferSetDepthClamp(void* cmd, nvn::Boolean enable) {
+    record(cmd, cmd::RenderEnable{enable != 0, cmd::kDepthClamp});
 }
-// Factor, unidades y límite del desplazamiento de polígonos (los que activa PolygonState::offset_enables).
-void nvnCommandBufferSetPolygonOffsetClamp(void*, float factor, float units, float clamp) {
-    static std::atomic<int> logged{0};
-    if (factor != 0.0f || units != 0.0f || clamp != 0.0f) warn_raster_state(logged, "SetPolygonOffsetClamp");
+// The depth bias of the polygons whose PolygonState turns it on (offset_enables): shadow maps (without it the ground
+// shadows itself: bands crawling over the floor as the camera moves) and decals on the terrain.
+void nvnCommandBufferSetPolygonOffsetClamp(void* cmd, float factor, float units, float clamp) {
+    record(cmd, cmd::PolygonOffset{factor, units, clamp});
 }
 // Referencia del alpha test de ColorState: Vulkan no tiene alpha test fijo y el traductor no lo añade a los shaders.
 void nvnCommandBufferSetAlphaRef(void* cmd, float ref) { record(cmd, cmd::AlphaRef{ref}); }

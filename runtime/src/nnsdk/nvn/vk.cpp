@@ -206,6 +206,8 @@ bool create(VkContext& c, bool system_driver) {
     VkPhysicalDeviceFeatures features{};
     vkGetPhysicalDeviceFeatures(c.gpu, &features);
     features.robustBufferAccess = VK_FALSE;
+    c.depth_bias_clamp = features.depthBiasClamp == VK_TRUE;
+    c.depth_clamp = features.depthClamp == VK_TRUE;
     c.logic_op = features.logicOp == VK_TRUE;  // va encendida con el resto (pEnabledFeatures = features)
     // robustBufferAccess: a read past the end of a buffer gives 0 (as Maxwell's constant buffers do) instead of whatever
     // memory is there. MH Rise's port needs it on Mali (GPU page faults there); MH Stories 2 doesn't, and it costs

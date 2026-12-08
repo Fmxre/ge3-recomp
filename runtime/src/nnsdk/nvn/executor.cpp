@@ -334,7 +334,7 @@ struct VariantIndex<T, std::variant<Ts...>> {
 };
 template <typename T>
 constexpr size_t kCommandIndex = VariantIndex<T, Command>::value;
-static_assert(kCommandIndex<cmd::SetRenderTargets> == 0 && kCommandIndex<cmd::AlphaRef> == std::variant_size_v<Command> - 1);
+static_assert(kCommandIndex<cmd::SetRenderTargets> == 0 && kCommandIndex<cmd::PolygonOffset> == std::variant_size_v<Command> - 1);
 
 // Mismos targets con las mismas vistas (lo que hay más allá de count no cuenta).
 bool same_targets(const cmd::SetRenderTargets& a, const cmd::SetRenderTargets& b) {
@@ -1486,8 +1486,10 @@ struct QueueState {
     DescriptorPool* sampler_pool = nullptr;
     uint32_t stencil_ref[2] = {}, stencil_mask[2] = {0xFF, 0xFF}, stencil_value_mask[2] = {0xFF, 0xFF};
     float blend_color[4] = {};
+    float depth_bias[3] = {};  // units, clamp, slope factor (vkCmdSetDepthBias order)
     bool render_enabled = true;
     bool rasterizer_discard = false;  // SetRasterizerDiscard: los draws no rasterizan nada
+    bool depth_clamp = false;         // SetDepthClamp (PipelineKey::pass_flags bit 1)
     bool primitive_restart = false;
     uint32_t restart_index = ~0u;
     uint32_t sample_mask = ~0u;  // SetSampleMask (bit por muestra)
@@ -1523,7 +1525,8 @@ struct PipelineKey {
     uint8_t rasterizer_discard;
     VertexAttribState attribs[16];
     uint32_t strides[16], divisors[16];
-    uint32_t pass_flags;  // bit 0: pase con realimentación (PassOps::feedback): otro render pass
+    uint32_t pass_flags;  // bit 0: pase con realimentación (PassOps::feedback): otro render pass; bit 1: depth clamp
+                          // (SetDepthClamp; the saved keys have it at 0, as before)
 };
 static_assert(offsetof(PipelineKey, attribs) == offsetof(PipelineKey, rasterizer_discard) + 1);
 constexpr uint32_t kComputeTopology = ~0u;
@@ -2622,6 +2625,7 @@ private:
         VkRect2D scissor;
         float blend[4];
         uint32_t ref[2], write_mask[2], compare_mask[2];
+        float bias[3];
     };
     DynamicState bound_dynamic_{};  // el puesto en cmd_ (válido si dynamic_valid_)
     VkBuffer bound_vb_buf_[16] = {};  // vertex buffers enlazados en cmd_
@@ -4250,7 +4254,7 @@ constexpr const char* kCommandNames[] = {
     "BindVertexStreams", "SetPools", "Stencil", "Draw", "Dispatch", "CopyBuffer", "CopyTexture", "CopyBufferToTexture",
     "Barrier", "ReportCounter", "BlendColor", "RenderEnable", "ReportValue", "ClearBuffer", "BindImage", "ClearTexture",
     "UpdateBuffer", "PrimitiveRestart", "CopyTextureToBuffer", "Downsample", "Event", "SampleMask", "FenceSync",
-    "TransformFeedback", "AlphaRef"};
+    "TransformFeedback", "AlphaRef", "PolygonOffset"};
 static_assert(std::size(kCommandNames) == std::variant_size_v<Command>);
 
 bool Executor::init() {
@@ -6460,6 +6464,10 @@ void Executor::apply(const Command& c) {
                     st_.rasterizer_discard = v.enable;
                     return;
                 }
+                if (v.mode == cmd::kDepthClamp) {
+                    st_.depth_clamp = v.enable;
+                    return;
+                }
                 if (frame_ == trace_frame_ && v.mode >= 0 && !watch_addr_) watch_addr_ = v.counters;
                 if (frame_ == trace_frame_ && v.mode >= 0) {
                     const auto* c = reinterpret_cast<const uint64_t*>(v.counters);
@@ -6517,6 +6525,8 @@ void Executor::apply(const Command& c) {
             } else if constexpr (std::is_same_v<T, cmd::PrimitiveRestart>) {
                 st_.primitive_restart = v.enable;
                 st_.restart_index = v.index;
+            } else if constexpr (std::is_same_v<T, cmd::PolygonOffset>) {
+                st_.depth_bias[0] = v.units, st_.depth_bias[1] = v.clamp, st_.depth_bias[2] = v.factor;
             } else if constexpr (std::is_same_v<T, cmd::FenceSync>) {
                 // Lo pone la cola de envíos al encolar (el ticket del envío): con el envío asíncrono, el juego
                 // puede esperar el sync antes de que esto se reproduzca.
@@ -9733,7 +9743,7 @@ static bool layer_batchable(const Command& c) {
            i == kCommandIndex<cmd::SetPools> || i == kCommandIndex<cmd::Stencil> || i == kCommandIndex<cmd::Barrier> ||
            i == kCommandIndex<cmd::BlendColor> || i == kCommandIndex<cmd::BindImage> ||
            i == kCommandIndex<cmd::PrimitiveRestart> || i == kCommandIndex<cmd::SampleMask> ||
-           i == kCommandIndex<cmd::AlphaRef>;
+           i == kCommandIndex<cmd::AlphaRef> || i == kCommandIndex<cmd::PolygonOffset>;
 }
 
 // Comandos que no son de estado ni draws pero dentro de un grupo de tandas no hacen nada, ni una vez ni repetidos en cada
@@ -9745,7 +9755,8 @@ bool Executor::layer_group_neutral(const Command& c) const {
     if (const auto* rt = std::get_if<cmd::SetRenderTargets>(&c))
         return opt_.rt_igual && same_targets(owned_targets(*rt), st_.rt);
     if (const auto* re = std::get_if<cmd::RenderEnable>(&c))
-        return re->mode == cmd::kRasterizerDiscard && re->enable == st_.rasterizer_discard;
+        return (re->mode == cmd::kRasterizerDiscard && re->enable == st_.rasterizer_discard) ||
+               (re->mode == cmd::kDepthClamp && re->enable == st_.depth_clamp);
     return false;
 }
 
@@ -10165,6 +10176,7 @@ void Executor::skin_prepare(const std::vector<Command>& cmds) {
                     }
                 if (untranslated) break;
             } else if (const auto* re = std::get_if<cmd::RenderEnable>(&c)) {
+                if (re->mode == cmd::kDepthClamp) continue;  // pipeline state: doesn't change what's drawn where
                 if (re->mode != cmd::kRasterizerDiscard) break;
                 discard = re->enable;
             } else if (const auto* rt = std::get_if<cmd::SetRenderTargets>(&c)) {
@@ -12407,6 +12419,13 @@ VkResult make_graphics_pipeline(const PipelineKey& key, const VkShaderModule* mo
     rs.cullMode = vk_cull_mode(key.polygon.cull_face);
     // Con el viewport invertido (ver draw) el giro coincide con el de NVN: CW es CW.
     rs.frontFace = key.polygon.front_face ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE;
+    // Depth bias where the game turns it on for this polygon mode (NVN: POINT 1, LINE 2, FILL 4); its values are dynamic
+    // (cmd::PolygonOffset). The shadow maps need it: without it the ground shadows itself, in bands that crawl as the
+    // camera moves (God Eater 3, MH Rise). <datos>/no_depth_bias at start-up: never, as before.
+    static const bool no_bias = NVN_FLAG("no_depth_bias");
+    rs.depthBiasEnable = !no_bias && (key.polygon.offset_enables & (1u << std::min<uint8_t>(key.polygon.polygon_mode, 2)))
+                             ? VK_TRUE : VK_FALSE;
+    rs.depthClampEnable = (key.pass_flags & 2u) && vk()->depth_clamp ? VK_TRUE : VK_FALSE;
     rs.lineWidth = 1.0f;
     rs.rasterizerDiscardEnable = key.rasterizer_discard;
     VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
@@ -12446,9 +12465,9 @@ VkResult make_graphics_pipeline(const PipelineKey& key, const VkShaderModule* mo
     cb.pAttachments = blends.data();
     VkDynamicState dyn[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK,
                             VK_DYNAMIC_STATE_STENCIL_WRITE_MASK, VK_DYNAMIC_STATE_STENCIL_REFERENCE,
-                            VK_DYNAMIC_STATE_BLEND_CONSTANTS};
+                            VK_DYNAMIC_STATE_BLEND_CONSTANTS, VK_DYNAMIC_STATE_DEPTH_BIAS};
     VkPipelineDynamicStateCreateInfo dy{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
-    dy.dynamicStateCount = 6;
+    dy.dynamicStateCount = static_cast<uint32_t>(std::size(dyn));
     dy.pDynamicStates = dyn;
 
     VkGraphicsPipelineCreateInfo pi{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
@@ -12540,7 +12559,7 @@ VkPipeline Executor::pipeline(const cmd::Draw& d, VkRenderPass rp, Layout& l, ui
     memcpy(key.blend, st_.blend, sizeof key.blend);
     key.color_count = color_count;
     key.samples = samples;
-    key.pass_flags = rp_feedback_ ? 1u : 0u;
+    key.pass_flags = (rp_feedback_ ? 1u : 0u) | (st_.depth_clamp && vk()->depth_clamp ? 2u : 0u);
     // El geometry shader de la compactación cuesta mucho en el Adreno (traducido por Eden como passthrough emulado: el
     // pre-pase de profundidad se llevaba ~5,5 ms de GPU en las Ruinas) y lo que produce ya no se usa: sin él, el vertex
     // shader va directo al fragment (mismas posiciones, la misma profundidad). sin_salto_gs: con él, como antes.
@@ -14975,10 +14994,13 @@ void Executor::draw(const cmd::Draw& in) {
     memcpy(ds.blend, st_.blend_color, sizeof ds.blend);
     for (int f = 0; f < 2; f++)
         ds.ref[f] = st_.stencil_ref[f], ds.write_mask[f] = st_.stencil_mask[f], ds.compare_mask[f] = st_.stencil_value_mask[f];
+    memcpy(ds.bias, st_.depth_bias, sizeof ds.bias);
+    if (!vk()->depth_bias_clamp) ds.bias[1] = 0.0f;  // without the feature the clamp must be 0
     const bool all = !dynamic_valid_;
     if (all || memcmp(&ds.viewport, &bound_dynamic_.viewport, sizeof ds.viewport)) vkCmdSetViewport(cmd_, 0, 1, &ds.viewport);
     if (all || memcmp(&ds.scissor, &bound_dynamic_.scissor, sizeof ds.scissor)) vkCmdSetScissor(cmd_, 0, 1, &ds.scissor);
     if (all || memcmp(ds.blend, bound_dynamic_.blend, sizeof ds.blend)) vkCmdSetBlendConstants(cmd_, ds.blend);
+    if (all || memcmp(ds.bias, bound_dynamic_.bias, sizeof ds.bias)) vkCmdSetDepthBias(cmd_, ds.bias[0], ds.bias[1], ds.bias[2]);
     constexpr VkStencilFaceFlags kFace[2] = {VK_STENCIL_FACE_FRONT_BIT, VK_STENCIL_FACE_BACK_BIT};
     for (int f = 0; f < 2; f++) {
         if (all || ds.ref[f] != bound_dynamic_.ref[f]) vkCmdSetStencilReference(cmd_, kFace[f], ds.ref[f]);

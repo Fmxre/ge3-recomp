@@ -138,6 +138,11 @@ struct Stencil {
     enum What { Ref, Mask, ValueMask } what;
     int faces, value;
 };
+// nvnCommandBufferSetPolygonOffsetClamp: depth bias, as glPolygonOffsetClamp (slope factor, constant units, clamp). Only
+// where the bound PolygonState turns it on for the polygon mode (offset_enables).
+struct PolygonOffset {
+    float factor, units, clamp;
+};
 struct Draw {
     int primitive;
     int index_type;  // -1: sin índices
@@ -159,6 +164,8 @@ struct BlendColor {
 };
 // mode kRasterizerDiscard: no es el render enable sino SetRasterizerDiscard (enable = descartar).
 constexpr int kRasterizerDiscard = -2;
+// mode kDepthClamp: SetDepthClamp (enable = clamp the depth instead of clipping at the near and far planes).
+constexpr int kDepthClamp = -3;
 struct RenderEnable {
     bool enable;
     int mode = -1;             // condicional: NVNconditionalRenderMode (-1: no lo es)
@@ -313,7 +320,8 @@ using Command = std::variant<cmd::SetRenderTargets, cmd::ClearColor, cmd::ClearD
                              cmd::CopyBufferToTexture, cmd::Barrier, cmd::ReportCounter, cmd::BlendColor,
                              cmd::RenderEnable, cmd::ReportValue, cmd::ClearBuffer, cmd::BindImage, cmd::ClearTexture,
                              cmd::UpdateBuffer, cmd::PrimitiveRestart, cmd::CopyTextureToBuffer, cmd::Downsample,
-                             cmd::Event, cmd::SampleMask, cmd::FenceSync, cmd::TransformFeedback, cmd::AlphaRef>;
+                             cmd::Event, cmd::SampleMask, cmd::FenceSync, cmd::TransformFeedback, cmd::AlphaRef,
+                             cmd::PolygonOffset>;
 
 // Las listas se reciclan (cmdbuf.cpp) y vaciarlas no recorre sus ~35k comandos: que siga siendo así.
 static_assert(std::is_trivially_destructible_v<Command> && std::is_trivially_copyable_v<Command>);
