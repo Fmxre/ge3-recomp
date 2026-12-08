@@ -514,9 +514,12 @@ __attribute__((noinline)) void* _ZnwmRKSt9nothrow_t(size_t size, const void*) {
 }
 // operator delete(void*, align_val_t): el new alineado del juego va a su aligned_alloc (main lo exporta junto a
 // malloc/free), así que se libera con su free. Desde nuestro código, el new alineado es el de la libc++ (posix_memalign).
+// Freed by who owns the memory, not by who calls: a delete at the end of one of our functions is a tail call, so its
+// return address is the game's (nn::fs::CloseFile's `delete f` freed our File with the game's free).
 __attribute__((noinline)) void _ZdlPvSt11align_val_t(void* p, size_t) {
-    if (from_runtime(__builtin_return_address(0))) return free(p);
-    nnsdk::host().game_free(p);
+    if (!p) return;
+    if (nnsdk::in_game_memory(p)) return nnsdk::host().game_free(p);
+    free(p);
 }
 
 // operator new/delete y sus variantes de array: GOD EATER 3 (como Persona 5 Royal) los importa del SDK: main no
@@ -524,6 +527,8 @@ __attribute__((noinline)) void _ZdlPvSt11align_val_t(void* p, size_t) {
 // con su allocator, y nuestro propio código (la libc++ estática de aquí también acaba en estos nombres) con malloc,
 // que es lo que libera el operator delete de aquí. Los juegos que exportan los suyos (MH Rise, MH Stories 2) siguen
 // usando los de main: el loader resuelve primero contra main.
+// new by caller (memory from our own code stays out of the game's heap; a tail-called new that lands in the game's
+// heap does no harm), delete by owner (see _ZdlPvSt11align_val_t).
 static void* new_from(const void* caller, size_t size) {
     if (from_runtime(caller)) {
         void* p = malloc(size ? size : 1);
@@ -534,16 +539,16 @@ static void* new_from(const void* caller, size_t size) {
     if (!p) throw std::bad_alloc();
     return p;
 }
-static void delete_from(void* p, const void* caller) {
+static void delete_from(void* p) {
     if (!p) return;
-    if (from_runtime(caller)) return free(p);
-    nnsdk::host().game_free(p);
+    if (nnsdk::in_game_memory(p)) return nnsdk::host().game_delete(p);
+    free(p);
 }
 extern "C" {
 __attribute__((noinline)) void* _Znwm(size_t size) { return new_from(__builtin_return_address(0), size); }
 __attribute__((noinline)) void* _Znam(size_t size) { return new_from(__builtin_return_address(0), size); }
-__attribute__((noinline)) void _ZdlPv(void* p) { delete_from(p, __builtin_return_address(0)); }
-__attribute__((noinline)) void _ZdaPv(void* p) { delete_from(p, __builtin_return_address(0)); }
+__attribute__((noinline)) void _ZdlPv(void* p) { delete_from(p); }
+__attribute__((noinline)) void _ZdaPv(void* p) { delete_from(p); }
 }
 
 // chrono: steady_clock en nanosegundos, system_clock en microsegundos (libc++).

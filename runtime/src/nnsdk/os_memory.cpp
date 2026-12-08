@@ -247,4 +247,10 @@ void heap_range(uintptr_t* base, size_t* size) {
     *base = g_base;
     *size = g_heap_size;
 }
+// Whether p is in the game's memory reservation (the heap that its malloc and operator new carve up): bionic never
+// returns addresses there. No lock: the reservation is made once, before the game runs, and never moves.
+bool in_game_memory(const void* p) {
+    const auto a = reinterpret_cast<uintptr_t>(p);
+    return g_base && a >= g_base && a < g_base + kTotalMemory;
+}
 }  // namespace nnsdk

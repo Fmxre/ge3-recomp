@@ -46,6 +46,8 @@ bool copy_readable(void* dst, const void* src, size_t size);
 // liberado es un agujero del memfd que se lee a cero y el watch solo quita la escritura. SetMemoryHeapSize lo publica
 // con su tamaño (al encoger, antes de quitar el permiso: espera a que nadie esté copiando). 0: retirado.
 void set_heap_readable(uintptr_t base, size_t size);
+// p is in the game's memory reservation (os_memory.cpp): what its malloc / operator new gave out, never bionic's.
+bool in_game_memory(const void* p);
 
 }  // namespace nnsdk
 
