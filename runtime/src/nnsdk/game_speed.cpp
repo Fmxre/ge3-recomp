@@ -77,11 +77,27 @@ int turbo_percent() {
 constexpr uint8_t kGe3Build[8] = {0xC0, 0xF1, 0x44, 0xF5, 0x13, 0x9F, 0x54, 0x2E};
 constexpr uint64_t kGe3Limiter = 0x492db30;
 
+// PROBE (resolution, Settings → Display → Resolution for GOD EATER 3): the scene's size comes from a pair of floats the
+// frame code reads at *(main+0x81341d8)+0x3fd0 (main+0x1046748: width = its base x the first, height x the second,
+// then CPostEffect::SetRenderSceneViewportScale). Logged every 2 s for the first 3 minutes with the camera moving, to
+// tell whether they're the game's resolution scale (steady, under 1) before anything writes them.
+constexpr uint64_t kGe3SceneObject = 0x81341d8, kGe3SceneScale = 0x3fd0;
+
+void ge3_probe_resolution(const NnsdkHost& h, int tick) {
+    if (tick % 60 != 0 || tick > 60 * 90) return;
+    uint64_t object = 0;
+    memcpy(&object, h.main_base + kGe3SceneObject, sizeof object);
+    if (object < 0x10000 || (object & 7)) return;
+    const auto* f = reinterpret_cast<const volatile float*>(object + kGe3SceneScale);
+    printf("[probe] GE3 scene scale? %.4f %.4f | %.4f %.4f\n", f[0], f[1], f[2], f[3]);
+}
+
 void ge3_limiter_thread() {
     const NnsdkHost& h = nnsdk::host();
     int64_t logged = -1;
-    for (;;) {
+    for (int tick = 1;; tick++) {
         std::this_thread::sleep_for(std::chrono::milliseconds(33));
+        ge3_probe_resolution(h, tick);
         uint64_t object = 0;
         memcpy(&object, h.main_base + kGe3Limiter, sizeof object);
         if (object < 0x10000 || (object & 7)) continue;  // not made yet
