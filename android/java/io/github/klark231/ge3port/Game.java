@@ -21,9 +21,8 @@ final class Game {
     // Files the ExeFS folder must contain besides main and main.npdm (the game's own libraries, loaded as they are):
     // subsdk0 is the movie player (NvMedia).
     static final String[] EXEFS_EXTRA = {"subsdk0"};
-    // MT Framework (MH Stories 2) only: the shader package the whole shader pack is made from. GOD EATER 3 has none, so
-    // its pack fills up with the shaders the game uses as it's played.
-    static final boolean SHADER_PACKAGE = false;
+    // The whole shader pack can be made from the game files (ShaderPackBuilder: the NVN shaders in the PK archives)
+    static final boolean SHADER_PACKAGE = true;
 
     private Game() {}
 }

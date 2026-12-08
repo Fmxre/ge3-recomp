@@ -1,16 +1,10 @@
 package io.github.klark231.ge3port;
 
-import java.io.BufferedInputStream;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.nio.MappedByteBuffer;
-import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Arrays;
@@ -18,27 +12,30 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 import java.util.zip.Inflater;
-import java.util.zip.InflaterInputStream;
 
-// The whole shader pack made on the phone from the game's own files, as Peanuts Native does at its build (before, only
-// with tools/ge3_shader_pack.py on a PC, whose method this is). MH Stories 2 keeps every shader in one package,
-// nativeNXx64/sa/NX_64/root.arc (an MT Framework v7 archive: 8-byte header, 0x90-byte entries with a 128-byte path,
-// zlib entries): ~20 000 vertex and pixel shaders. Each is a control section (0x880 bytes, magic 0x98761234, its stage
-// at +0x714 and where its code's constants start and end at +0x700 / +0x704) and its code (magic 0x12345678), the code
-// being the next one after the control section not taken yet (or else the last one before it); the package keeps them
-// 2-byte aligned. A shader's print is FNV-1a over its code up to its constants (a vertex shader in two programs: up to
-// +0x704), as the runtime prints it. They go to <data>/ge3_shaders_game.pack (same format), a file of its own: the
-// runtime appends what the game uses to ge3_shaders.pack while it runs, so two writers never share a file. The warm-up
-// reads ge3_shaders.pack first (what this player has seen), then this one.
+// The whole shader pack made on the phone from the game's own files. GOD EATER 3 keeps everything in a few PK archives,
+// resource/target/nx/pack/mount/retail/<name>.pk with its index <name>.pkh ("PKH\0", a big-endian count, then 24-byte
+// big-endian entries {hash, 0, offset (8), size, packed size (0: stored)}; each file zlib on its own). The shaders are
+// the .csp files (resource/target/nx/shader: 392 in archive00, 111 more in archive_patch10), but the index has only
+// hashes, so this doesn't look for them by name: it reads every file that can hold code (not textures, sound, movies,
+// tables or text, told by their first bytes) and takes each NVN shader in it. Each is a control section (0x880 bytes,
+// magic 0x98761234, its stage at +0x714 and where its code's constants start and end at +0x700 / +0x704) and its code
+// (magic 0x12345678; 0x12345679 a compute's), the code being the next one after the control section not taken yet (or
+// else the last one before it). A shader's print is FNV-1a over its code up to its constants (a vertex shader in two
+// programs: up to +0x704), as the runtime prints it, so one in two archives (archive_patch10 has new versions) is kept
+// once per version. They go to <data>/ge3_shaders_game.pack (MH Rise's format), a file of its own: the runtime appends
+// what the game uses to ge3_shaders.pack while it runs, so two writers never share a file. The warm-up reads
+// ge3_shaders.pack first (what this player has seen), then this one.
 //
-// Memory: an entry is unpacked to a file next to the pack and read mapped (no copy on the Java heap); only the places of
-// the magics are kept (a few hundred KB).
+// Memory: one file at a time, unpacked into a reused off-heap buffer (the largest so far; files over 96 MB are passed).
 final class ShaderPackBuilder {
     private ShaderPackBuilder() {}
 
     static final String MARKER = "shader_pack_built.txt";  // what the last build did (and that it ran: once by itself)
     private static final int CONTROL = 0x880, CONTROL_MAGIC = 0x98761234, CODE_MAGIC = 0x12345678,
-            COMPUTE_MAGIC = 0x12345679, HEADER = 0x30;
+            COMPUTE_MAGIC = 0x12345679, HEADER = 0x30, MAX_FILE = 96 << 20;
+    // The archives, the patch first (any other .pkh there is read too, after these)
+    private static final String[] ARCHIVES = {"archive_patch10", "archive00", "archive01"};
 
     interface Progress {
         void at(String what);
@@ -59,89 +56,129 @@ final class ShaderPackBuilder {
     }
 
     static File packageFile(File romfs) {
-        return new File(romfs, "nativeNXx64/sa/NX_64/root.arc");
+        return new File(romfs, "resource/target/nx/pack/mount/retail");
+    }
+
+    /** The archives in the game files, the patch first; each a {pkh, pk} */
+    static File[][] archives(File romfs) {
+        File dir = packageFile(romfs);
+        java.util.List<File[]> out = new java.util.ArrayList<>();
+        Set<String> taken = new HashSet<>();
+        java.util.List<String> names = new java.util.ArrayList<>(Arrays.asList(ARCHIVES));
+        String[] all = dir.list();
+        if (all != null) {
+            Arrays.sort(all);
+            for (String n : all)
+                if (n.endsWith(".pkh")) names.add(n.substring(0, n.length() - 4));
+        }
+        for (String n : names) {
+            File pkh = new File(dir, n + ".pkh"), pk = new File(dir, n + ".pk");
+            if (pkh.isFile() && pk.isFile() && taken.add(n)) out.add(new File[] {pkh, pk});
+        }
+        return out.toArray(new File[0][]);
     }
 
     // Once by itself (GameActivity, in the background): when the game files are found and it never ran
     static boolean wanted(File data) {
         File romfs = romfs(data);
-        return Game.SHADER_PACKAGE && !new File(data, MARKER).exists() && romfs != null && packageFile(romfs).isFile();
+        return Game.SHADER_PACKAGE && !new File(data, MARKER).exists() && romfs != null && archives(romfs).length > 0;
     }
 
     /** Builds and merges; returns what it did, in words (also written to the marker) */
     static String build(File data, Progress progress) throws IOException {
         File romfs = romfs(data);
         if (romfs == null) throw new IOException("the game files (romfs) aren't set yet");
-        File arc = packageFile(romfs);
-        if (!arc.isFile()) throw new IOException("no " + arc.getPath() + " in the game files");
+        File[][] archives = archives(romfs);
+        if (archives.length == 0) throw new IOException("no " + packageFile(romfs).getPath() + "/archive00.pkh in the game files");
         long start = System.currentTimeMillis();
-        File work = new File(data, "shader_pack_build.tmp"), pack = new File(data, ShaderPack.GAME + ".build");
-        int programs = 0, unique = 0;
+        File pack = new File(data, ShaderPack.GAME + ".build");
+        int programs = 0, files = 0, withShaders = 0;
+        StringBuilder where = new StringBuilder();
         try {
-            progress.at("Reading the game's shader package…");
             Set<Long> seen = new HashSet<>();
             int count = 0;
+            ByteBuffer m = ByteBuffer.allocateDirect(1 << 20).order(ByteOrder.LITTLE_ENDIAN);
+            byte[] in = new byte[1 << 16], buf = new byte[1 << 16], control = new byte[CONTROL];
+            Inflater inflater = new Inflater();
             try (RandomAccessFile out = new RandomAccessFile(pack, "rw")) {
                 out.setLength(0);
                 out.write(new byte[] {'R', 'S', 'P', 'K', 1, 0, 0, 0, 0, 0, 0, 0});
-                for (Entry e : entries(arc)) {
-                    if (e.packed <= 0) continue;
-                    if (data.getUsableSpace() < 3L * e.size + (64L << 20))
-                        throw new IOException("not enough free space for the shader package (" + (e.size >> 20) + " MB)");
-                    unpack(arc, e, work);
-                    try (RandomAccessFile in = new RandomAccessFile(work, "r"); FileChannel ch = in.getChannel()) {
-                        long length = ch.size();
-                        if (length < CONTROL || length > Integer.MAX_VALUE) continue;
-                        MappedByteBuffer m = ch.map(FileChannel.MapMode.READ_ONLY, 0, length);
-                        m.order(ByteOrder.LITTLE_ENDIAN);
-                        int[] controls = find(m, CONTROL_MAGIC, null);
-                        if (controls.length == 0) continue;
-                        progress.at(String.format(Locale.ROOT, "Finding shaders in %s (%d)…", e.name, controls.length));
-                        int[] codes = find(m, CODE_MAGIC, find(m, COMPUTE_MAGIC, null));
-                        Arrays.sort(codes);
-                        boolean[] used = new boolean[codes.length];
-                        byte[] control = new byte[CONTROL];
-                        for (int at : controls) {
-                            if ((long) at + CONTROL > length) continue;
-                            int stage = m.getInt(at + 0x714);
-                            long size = Math.max(m.getInt(at + 0x700) & 0xFFFFFFFFL, m.getInt(at + 0x704) & 0xFFFFFFFFL);
-                            if (stage < 0 || stage > 5 || size == 0 || size > 0x110000) continue;
-                            int code = pick(codes, used, at, (int) size, length);
-                            if (code < 0) continue;
-                            int n = (int) Math.min(size, length - code);
-                            programs++;
-                            m.position(at);
-                            m.get(control);
-                            long print = print(control, m, code, n);
-                            if (print == 0 || !seen.add(print)) continue;
-                            byte[] body = new byte[n];
-                            m.position(code);
-                            m.get(body);
-                            ByteBuffer head = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN);
-                            head.putLong(print).putInt(stage).putInt(n);
-                            out.write(head.array());
-                            out.write(control);
-                            out.write(body);
-                            count++;
+                for (File[] a : archives) {
+                    String name = a[0].getName();
+                    Entry[] entries = entries(a[0]);
+                    int found = 0;
+                    try (RandomAccessFile pk = new RandomAccessFile(a[1], "r")) {
+                        long pkLength = pk.length();
+                        for (int i = 0; i < entries.length; i++) {
+                            Entry e = entries[i];
+                            if ((i & 511) == 0)
+                                progress.at(String.format(Locale.ROOT, "Reading %s (%d / %d), %d shaders…", name, i,
+                                        entries.length, count));
+                            if (e.size < CONTROL + 8 || e.size > MAX_FILE || e.offset + e.stored() > pkLength) continue;
+                            if (m.capacity() < e.size)
+                                m = ByteBuffer.allocateDirect((int) Math.min(MAX_FILE, Math.max(e.size, (long) m.capacity() * 2)))
+                                        .order(ByteOrder.LITTLE_ENDIAN);
+                            m.clear();
+                            // The first bytes first: files that can't hold code aren't unpacked further
+                            if (!unpack(pk, e, m, inflater, in, buf, 64) || skip(m)) continue;
+                            m.clear();
+                            if (!unpack(pk, e, m, inflater, in, buf, (int) e.size)) continue;
+                            m.flip();
+                            files++;
+                            int[] controls = find(m, CONTROL_MAGIC, null);
+                            if (controls.length == 0) continue;
+                            int[] codes = find(m, CODE_MAGIC, find(m, COMPUTE_MAGIC, null));
+                            Arrays.sort(codes);
+                            boolean[] used = new boolean[codes.length];
+                            int length = m.limit(), before = count;
+                            for (int at : controls) {
+                                if ((long) at + CONTROL > length) continue;
+                                int stage = m.getInt(at + 0x714);
+                                long size = Math.max(m.getInt(at + 0x700) & 0xFFFFFFFFL, m.getInt(at + 0x704) & 0xFFFFFFFFL);
+                                if (stage < 0 || stage > 5 || size == 0 || size > 0x110000) continue;
+                                int code = pick(codes, used, at, (int) size, length);
+                                if (code < 0) continue;
+                                int n = (int) Math.min(size, length - code);
+                                programs++;
+                                m.position(at);
+                                m.get(control);
+                                long print = print(control, m, code, n);
+                                if (print == 0 || !seen.add(print)) continue;
+                                byte[] body = new byte[n];
+                                m.position(code);
+                                m.get(body);
+                                ByteBuffer head = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN);
+                                head.putLong(print).putInt(stage).putInt(n);
+                                out.write(head.array());
+                                out.write(control);
+                                out.write(body);
+                                count++;
+                            }
+                            withShaders++;
+                            found += count - before;
                         }
                     }
+                    where.append(String.format(Locale.ROOT, "%s%s %d", where.length() > 0 ? ", " : "",
+                            name.substring(0, name.length() - 4), found));
                 }
                 out.seek(8);
                 out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(count).array());
+            } finally {
+                inflater.end();
             }
-            unique = count;
-            if (unique == 0) throw new IOException("no shaders found in " + arc.getName());
+            if (count == 0)
+                throw new IOException("no shaders found in the game's archives (" + files + " files read)");
             File game = new File(data, ShaderPack.GAME);
             Files.move(pack.toPath(), game.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            String done = String.format(Locale.ROOT, "%d shaders from the game files (%d programs, %.0f MB) in %d s", unique,
-                    programs, game.length() / 1048576.0, (System.currentTimeMillis() - start) / 1000);
+            String done = String.format(Locale.ROOT,
+                    "%d shaders from the game files (%d programs in %d files; new per archive: %s; %.0f MB) in %d s", count,
+                    programs, withShaders, where, game.length() / 1048576.0, (System.currentTimeMillis() - start) / 1000);
             writeMarker(data, done);
             return done;
         } catch (IOException | RuntimeException e) {
             writeMarker(data, "failed: " + e.getMessage());
             throw e instanceof IOException ? (IOException) e : new IOException(e.toString(), e);
         } finally {
-            work.delete();
             pack.delete();
         }
     }
@@ -153,68 +190,92 @@ final class ShaderPackBuilder {
         }
     }
 
-    // ---- the archive ----
+    // ---- the archives ----
 
     static final class Entry {
-        String name;
-        long packed, size, offset;
-    }
+        long size, packed, offset;  // packed 0: stored
 
-    static Entry[] entries(File arc) throws IOException {
-        try (RandomAccessFile f = new RandomAccessFile(arc, "r")) {
-            byte[] head = new byte[8];
-            f.readFully(head);
-            if (head[0] != 'A' || head[1] != 'R' || head[2] != 'C' || head[3] != 0)
-                throw new IOException(arc.getName() + " isn't an MT Framework archive this reads");
-            int count = (head[6] & 0xFF) | (head[7] & 0xFF) << 8;
-            byte[] table = new byte[count * 0x90];
-            f.readFully(table);
-            ByteBuffer t = ByteBuffer.wrap(table).order(ByteOrder.LITTLE_ENDIAN);
-            Entry[] out = new Entry[count];
-            long length = f.length();
-            for (int i = 0; i < count; i++) {
-                int at = i * 0x90, n = 0;
-                while (n < 128 && table[at + n] != 0) n++;
-                Entry e = new Entry();
-                e.name = new String(table, at, n, StandardCharsets.ISO_8859_1);
-                e.packed = t.getInt(at + 132) & 0xFFFFFFFFL;
-                e.size = t.getInt(at + 136) & 0x1FFFFFFFL;
-                e.offset = t.getInt(at + 140) & 0xFFFFFFFFL;
-                if (e.offset + e.packed > length) throw new IOException(arc.getName() + " is cut short");
-                out[i] = e;
-            }
-            return out;
+        long stored() {
+            return packed != 0 ? packed : size;
         }
     }
 
-    private static void unpack(File arc, Entry e, File to) throws IOException {
-        try (RandomAccessFile f = new RandomAccessFile(arc, "r"); OutputStream out = new FileOutputStream(to)) {
-            f.seek(e.offset);
-            InputStream raw = new BufferedInputStream(new InputStream() {
-                long left = e.packed;
+    static Entry[] entries(File pkh) throws IOException {
+        byte[] h = Files.readAllBytes(pkh.toPath());
+        if (h.length < 8 || h[0] != 'P' || h[1] != 'K' || h[2] != 'H' || h[3] != 0)
+            throw new IOException(pkh.getName() + " isn't a PK index this reads");
+        ByteBuffer b = ByteBuffer.wrap(h).order(ByteOrder.BIG_ENDIAN);
+        int count = b.getInt(4);
+        if (count < 0 || 8L + 24L * count > h.length) throw new IOException(pkh.getName() + " is cut short");
+        Entry[] out = new Entry[count];
+        for (int i = 0; i < count; i++) {
+            int at = 8 + 24 * i;
+            Entry e = new Entry();
+            e.offset = b.getLong(at + 8);
+            e.size = b.getInt(at + 16) & 0xFFFFFFFFL;
+            e.packed = b.getInt(at + 20) & 0xFFFFFFFFL;
+            out[i] = e;
+        }
+        return out;
+    }
 
-                @Override
-                public int read() throws IOException {
-                    if (left <= 0) return -1;
-                    left--;
-                    return f.read();
+    /** Unpacks the first `want` bytes of a file into m (from its position); false if it can't be read */
+    private static boolean unpack(RandomAccessFile pk, Entry e, ByteBuffer m, Inflater inflater, byte[] in, byte[] buf,
+            int want) throws IOException {
+        long left = e.stored();
+        pk.seek(e.offset);
+        boolean zlib = e.packed != 0 && e.packed != e.size;
+        if (!zlib) {
+            int n = (int) Math.min(want, left);
+            while (n > 0) {
+                int k = pk.read(in, 0, Math.min(in.length, n));
+                if (k <= 0) return false;
+                m.put(in, 0, k);
+                n -= k;
+            }
+            return true;
+        }
+        inflater.reset();
+        int got = 0;
+        try {
+            while (got < want && !inflater.finished()) {
+                if (inflater.needsInput()) {
+                    if (left <= 0) return false;
+                    int k = pk.read(in, 0, (int) Math.min(in.length, left));
+                    if (k <= 0) return false;
+                    left -= k;
+                    inflater.setInput(in, 0, k);
                 }
+                int k = inflater.inflate(buf, 0, Math.min(buf.length, want - got));
+                if (k == 0 && (inflater.needsDictionary() || (inflater.needsInput() && left <= 0))) return false;
+                m.put(buf, 0, k);
+                got += k;
+            }
+        } catch (java.util.zip.DataFormatException ex) {
+            return false;
+        }
+        return true;
+    }
 
-                @Override
-                public int read(byte[] b, int off, int len) throws IOException {
-                    if (left <= 0) return -1;
-                    int n = f.read(b, off, (int) Math.min(len, left));
-                    if (n > 0) left -= n;
-                    return n;
-                }
-            }, 1 << 16);
-            raw.mark(2);
-            int first = raw.read();
-            raw.reset();
-            boolean zlib = first == 0x78 || e.packed != e.size;
-            InputStream in = zlib ? new InflaterInputStream(raw, new Inflater(), 1 << 16) : raw;
-            byte[] buf = new byte[1 << 16];
-            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+    /** Files that can't hold shader code, by their first bytes (m holds them, from 0 to its position) */
+    private static boolean skip(ByteBuffer m) {
+        if (m.position() < 8) return true;
+        int b0 = m.get(0) & 0xFF;
+        // text: comments, JSON, XML, CSV and the like, also UTF-8 / UTF-16 with a BOM
+        if (b0 == '/' || b0 == '{' || b0 == '[' || b0 == '<' || b0 == ';' || b0 == 0xEF || b0 == 0xFF || b0 == 0xFE) return true;
+        String magic = new String(new byte[] {m.get(0), m.get(1), m.get(2), m.get(3)}, StandardCharsets.ISO_8859_1);
+        switch (magic) {
+            case "BNTX":  // textures
+            case "DDS ":
+            case "AFS2":  // CRI sound
+            case "@UTF":  // CRI tables (ACB / ACF)
+            case "FORM":  // audio
+            case "OTTO":  // fonts
+            case "RIFF":
+            case "CRID":  // CRI movies
+                return true;
+            default:
+                return false;
         }
     }
 

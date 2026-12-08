@@ -237,7 +237,9 @@ final class DumpScanner {
             return null;
         }
         String romfsCheck = Game.UPDATE_MARKER != null ? Game.UPDATE_MARKER : Game.ROMFS_MARKER;
-        boolean present = r.ready() && new File(r.exefs, "main").isFile() && new File(r.romfs, romfsCheck).isFile()
+        // The marker can be a folder (GOD EATER 3's "resource"): exists, not isFile. With isFile the saved folders never
+        // counted as present, so the start screen showed (after a full scan) on every start instead of going to the game.
+        boolean present = r.ready() && new File(r.exefs, "main").isFile() && new File(r.romfs, romfsCheck).exists()
                 && missingExefsFile(new File(r.exefs)) == null;
         if (!present) return null;
         // La versión, como al buscar: por el build ID del main (rutas.txt no la guarda). Sin esto la pantalla decía

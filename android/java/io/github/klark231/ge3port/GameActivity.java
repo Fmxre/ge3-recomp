@@ -174,7 +174,7 @@ public final class GameActivity extends NativeActivity implements TouchPad.Host 
         File data = SettingsMenu.gameFolder(this);
         if (data == null || buildingShaders) return;
         buildingShaders = true;
-        Toast.makeText(this, auto ? "Making the shader pack from the game files (in the background, about a minute)…"
+        Toast.makeText(this, auto ? "Making the shader pack from the game files (in the background, a few minutes)…"
                                   : "Making the shader pack from the game files…", Toast.LENGTH_LONG).show();
         Thread t = new Thread(() -> {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
