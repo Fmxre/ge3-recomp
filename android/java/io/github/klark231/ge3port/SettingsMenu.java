@@ -1090,8 +1090,10 @@ final class SettingsMenu {
         final int[] speeds = {150, 200, 250, 300, 350, 400};
         final String[] names = {"x1.5", "x2", "x2.5", "x3", "x3.5", "x4"};
         choice(tr("Turbo speed", "加速倍数"),
-                tr("How fast the game runs with turbo on. Very high speeds can make things timed to frames misbehave. "
-                        + "Applies at once.", "加速开启时的游戏速度。速度过高可能使按帧计时的内容出错。立即生效。"),
+                tr("How fast the game runs with turbo on. The frame rate goes up by as much if the phone can make it; "
+                        + "if not, each frame moves the game further instead (full speed up to x3 at 30 fps). Very high "
+                        + "speeds can make things timed to frames misbehave. Applies at once.",
+                        "加速开启时的游戏速度。手机性能允许时帧率同比提高；否则每帧推进更多游戏时间（30 fps 下最多可达 x3 全速）。速度过高可能使按帧计时的内容出错。立即生效。"),
                 names, () -> {
                     int t = GameActivity.turboPercent(ini);
                     for (int i = 0; i < speeds.length; i++)
