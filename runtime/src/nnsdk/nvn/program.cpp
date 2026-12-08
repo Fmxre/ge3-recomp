@@ -287,6 +287,7 @@ bool translation_key(const nvn::ProgramStage& stage, size_t bound, const nvnshad
     h.u32(o.broken_subgroup_shuffle);
     h.u32(o.broken_unreachable);
     h.u32(o.shared_to_local);
+    if (o.precise_trig || o.finite_colors) h.u32(0x7716u | (o.precise_trig ? 1u : 0u) << 16 | (o.finite_colors ? 1u : 0u) << 17);
     h.u32(o.uniform_barriers);
     h.u32(o.optimize_stages);
     h.u32(o.constants ? o.constants_size : ~0u);
@@ -447,6 +448,18 @@ bool translate_stage(nvn::ProgramStage& out, uint64_t previous_stores = ~0ull, i
         // compiladores son los que menos se han probado. <datos>/no_return_mali: el OpUnreachable de siempre en ellas.
         options.broken_unreachable = (c->props.vendorID == 0x5143 && !NVN_FLAG("sin_return_qualcomm")) ||
                                      (c->props.vendorID == 0x13B5 && !NVN_FLAG("no_return_mali"));
+        // Mali (ARM's driver; not PanVK): sin/cos of big angles taken to [-pi, pi] first, and pixel colours kept finite
+        // (nvnshader::Options::precise_trig / finite_colors: GOD EATER 3's floors glowing after some minutes on MediaTek).
+        // <data>/no_mali_trig, <data>/no_mali_finite at translation: as before. In the cache key: a new set of translations.
+        const bool arm = c->props.vendorID == 0x13B5 && !panvk;
+        options.precise_trig = (arm || NVN_FLAG("precise_trig")) && !NVN_FLAG("no_mali_trig");
+        options.finite_colors = (arm || NVN_FLAG("finite_colors")) && !NVN_FLAG("no_mali_finite");
+        static bool trig_logged = false;
+        if (!trig_logged && (options.precise_trig || options.finite_colors)) {
+            trig_logged = true;
+            NVN_LOG("Mali: sin/cos with their angles brought into range%s, pixel colours kept finite%s\n",
+                    options.precise_trig ? "" : " (off)", options.finite_colors ? "" : " (off)");
+        }
         // <datos>/sin_no_uniforme al traducir: sin la decoración NonUniform (si el driver se lleva mal con ella).
         options.nonuniform_indexing = c->nonuniform_sampled && !NVN_FLAG("sin_no_uniforme");
     }
