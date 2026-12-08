@@ -12,6 +12,8 @@
 # benchmark's package the most CPU and GPU clock (com.antutu.ABenchMark, com.ludashi.benchmark), so the builds have
 # those too. Each one installs next to the others with its own settings.
 # APK_OUT=<file>: where the APK goes (build/ge3port.apk by default). VERSION=1.2.3: the app's version.
+# Faster rebuilds: ccache is used when it's installed (CCACHE=0 turns it off), and Ninja when it's installed (for a new
+# build folder; an old one keeps the generator it was made with). In Termux: pkg install ccache ninja.
 # Compila la APK. Firma con la clave de depuración de Android salvo que se pase KEYSTORE.
 set -euo pipefail
 
@@ -37,8 +39,15 @@ done
 [ -d "$ROOT/third_party/eden/src/shader_recompiler" ] || { echo "run tools/setup.sh first" >&2; exit 1; }
 
 mkdir -p "$BUILD"
-cmake -S "$ROOT/runtime" -B "$BUILD" -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+# ccache: compiles hit its cache whenever a file and everything it includes are unchanged (the workflows keep the cache
+# between runs). The launcher is always passed, so turning it off or on reconfigures instead of keeping a stale one.
+LAUNCHER=""
+if [ "${CCACHE:-1}" != 0 ] && command -v ccache > /dev/null; then LAUNCHER="$(command -v ccache)"; fi
+GEN=()
+if command -v ninja > /dev/null && { [ ! -f "$BUILD/CMakeCache.txt" ] || [ -f "$BUILD/build.ninja" ]; }; then GEN=(-G Ninja); fi
+cmake -S "$ROOT/runtime" -B "$BUILD" "${GEN[@]}" -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
   -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_NDK="$NDK" \
+  -DCMAKE_C_COMPILER_LAUNCHER="$LAUNCHER" -DCMAKE_CXX_COMPILER_LAUNCHER="$LAUNCHER" \
   -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-30 -DANDROID_STL=c++_static > /dev/null
 if ! cmake --build "$BUILD" -j"$JOBS" > "$BUILD/build.log" 2>&1; then
   grep -E "error" "$BUILD/build.log" >&2 || tail -40 "$BUILD/build.log" >&2

@@ -9,6 +9,21 @@ on:
 permissions:
   contents: read
 
+# A new push to a branch cancels that branch's build still running: only the newest commit's APK matters.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+# ccache (tools/build_apk.sh uses it when installed): paths relative to the checkout, so a cache made in one run hits in
+# the next; compressed, capped so the repo's 10 GB of Actions caches has room.
+env:
+  CCACHE_DIR: /home/runner/.ccache
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  CCACHE_NOHASHDIR: 'true'
+  CCACHE_COMPRESS: 'true'
+  CCACHE_MAXSIZE: 1500M
+  CCACHE_SLOPPINESS: time_macros,include_file_mtime,include_file_ctime
+
 jobs:
   apk:
     runs-on: ubuntu-24.04
@@ -18,6 +33,27 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Build tools (ccache, Ninja)
+        run: |
+          need=""
+          command -v ccache > /dev/null || need="$need ccache"
+          command -v ninja > /dev/null || need="$need ninja-build"
+          if [ -n "$need" ]; then
+            sudo apt-get install -y -qq $need > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq $need > /dev/null; }
+          fi
+      # The last build's compiler cache: this branch's newest, else the default branch's.
+      - uses: actions/cache@v4
+        with:
+          path: /home/runner/.ccache
+          key: ccache-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ github.ref_name }}-
+            ccache-
+      # third_party/ only changes with tools/setup.sh or its patches.
+      - uses: actions/cache@v4
+        with:
+          path: third_party
+          key: third-party-${{ hashFiles('tools/setup.sh', 'tools/patches/**') }}
       - name: Android SDK packages
         run: |
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -43,6 +79,7 @@ jobs:
             bash tools/build_apk.sh
             exit 0
           fi
+          ccache -z > /dev/null 2>&1 || true
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
           export RELEASE=1 KEYSTORE="$RUNNER_TEMP/release.jks" KEY_ALIAS=recomp
           NAME="${GITHUB_REF_NAME//\//-}-${GITHUB_SHA::7}"
@@ -52,6 +89,7 @@ jobs:
           APK_OUT="build/ge3port-$NAME-ludashi.apk" PACKAGE=com.ludashi.benchmark \
             LABEL="God Eater 3 port (Ludashi)" bash tools/build_apk.sh
           rm -f "$RUNNER_TEMP/release.jks" build/ge3port.apk
+          ccache -s 2> /dev/null | head -20 || true
       - uses: actions/upload-artifact@v4
         with:
           name: ge3port-${{ github.sha }}

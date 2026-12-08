@@ -4,7 +4,7 @@ package io.github.klark231.ge3port;
 // Lo que distingue a este juego en los archivos del usuario: el resto de la pantalla de inicio es igual en cada port.
 final class Game {
     static final String NAME = "GOD EATER 3";
-    static final long APP_ID = 0x01003DE00E000000L;
+    static final long APP_ID = 0x01001C700873E000L;
     // Versions are recognised by the build ID of the ExeFS main (bytes 0x40-0x53 of the NSO header). KNOWN_BUILDS:
     // {build ID, version, size of VERSION_FILE in that version's RomFS or null}. STRICT_VERSION: only those builds
     // (ports with address-specific patches); otherwise any build of the game is accepted with a notice.
